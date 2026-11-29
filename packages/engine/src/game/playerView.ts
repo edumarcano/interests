@@ -73,23 +73,6 @@ export interface PurePlayerSummary {
   readonly publicPosition?: PublicPlayerPositionView;
 }
 
-export interface PureOpportunityDiligenceView {
-  readonly annualRevenueCents: number;
-  readonly annualOperatingProfitCents: number;
-  readonly enterpriseValueCents: number;
-  readonly debtPrincipalCents: number;
-}
-
-export interface PureOpportunityView {
-  readonly id: string;
-  readonly kind: "private-business-purchase";
-  readonly askingPriceCents: number;
-  readonly sellerPlayerId: PlayerId;
-  readonly status: "available" | "pursued";
-  readonly investigated: boolean;
-  readonly facts?: PureOpportunityDiligenceView;
-}
-
 export interface PureBusinessAssetView {
   readonly companyCashCents: number;
   readonly operatingArrearsCents: number;
@@ -140,7 +123,6 @@ export interface PureSelfView {
   readonly cashCents: number;
   readonly reservedCashCents: number;
   readonly availableCashCents: number;
-  readonly opportunity: PureOpportunityView | null;
   readonly ownedAssets: readonly PureBusinessAssetView[];
   readonly loans: readonly PureLoanView[];
 }
@@ -248,38 +230,6 @@ export function projectPlayerGameState(
   const actualCash = state.finance.cashByPlayer[playerId] ?? 0;
   const reservedCash = getReservedCashCents(state, playerId);
   const availableCash = getAvailableCashCents(state, playerId);
-
-  // Private opportunity for self (visible only after objective selection: ready-for-first-round)
-  let opportunityView: PureOpportunityView | null = null;
-  if (state.phase === "ready-for-first-round") {
-    for (const opp of Object.values(state.opportunitiesById)) {
-      if (opp.targetPlayerId === playerId && opp.access === "private") {
-        opportunityView = {
-          id: opp.id,
-          kind: opp.kind,
-          askingPriceCents: opp.askingPriceCents,
-          sellerPlayerId: opp.sellerPlayerId,
-          status: opp.status,
-          investigated: opp.investigation.investigated,
-          ...(opp.investigation.investigated
-            ? {
-                facts: {
-                  annualRevenueCents:
-                    opp.investigation.facts.annualRevenueCents,
-                  annualOperatingProfitCents:
-                    opp.investigation.facts.annualOperatingProfitCents,
-                  enterpriseValueCents:
-                    opp.investigation.facts.enterpriseValueCents,
-                  debtPrincipalCents:
-                    opp.investigation.facts.debtPrincipalCents,
-                },
-              }
-            : {}),
-        };
-        break;
-      }
-    }
-  }
 
   // Self owned business assets
   const ownedAssets: PureBusinessAssetView[] = [];
@@ -630,97 +580,11 @@ export function projectPlayerGameState(
     cashCents: actualCash,
     reservedCashCents: reservedCash,
     availableCashCents: availableCash,
-    opportunity: opportunityView,
     ownedAssets,
     loans: selfLoans,
   };
 
-  // Role-aware active transaction projection
-  let activeTransaction: PureActiveTransactionSummary | null = null;
-  if (state.activeTransaction?.kind === "cash-business-purchase") {
-    const tx = state.activeTransaction;
-    const isFinanced = Boolean(tx.playerLoanFinancing);
-    const financing = tx.playerLoanFinancing;
-    const offer = financing?.offer ?? null;
-
-    let role: PureActiveTransactionSummary["role"] = "uninvolved";
-    if (playerId === tx.buyerPlayerId) {
-      role = "buyer";
-    } else if (playerId === tx.sellerPlayerId) {
-      role = "seller";
-    } else if (isFinanced) {
-      if (offer?.lenderPlayerId === playerId) {
-        role = "lender";
-      } else if (offer === null) {
-        role = "lender-candidate";
-      } else {
-        role = "uninvolved";
-      }
-    }
-
-    const financingStatus: PureActiveTransactionSummary["financingStatus"] =
-      isFinanced
-        ? offer === null
-          ? "waiting-for-offer"
-          : offer.status === "offered"
-            ? "offer-submitted"
-            : "offer-accepted"
-        : undefined;
-
-    const offerView: PureActiveTransactionOffer | null =
-      (role === "buyer" || role === "lender") && offer !== null
-        ? {
-            lenderPlayerId: offer.lenderPlayerId,
-            principalCents: offer.principalCents,
-            annualRateBps: offer.annualRateBps,
-            termQuarters: offer.termQuarters,
-            termsRevision: offer.termsRevision,
-            status: offer.status,
-          }
-        : null;
-
-    activeTransaction = {
-      transactionId: tx.id,
-      kind: tx.kind,
-      role,
-      buyerPlayerId: tx.buyerPlayerId,
-      sellerPlayerId: tx.sellerPlayerId,
-      purchasePriceCents: tx.purchasePriceCents,
-      isFinanced,
-      ...(role === "buyer"
-        ? {
-            buyerContributionCents: tx.reservation.amountCents,
-            requestedPrincipalCents: financing?.requestedPrincipalCents,
-            financingStatus,
-            offer: offerView,
-          }
-        : {}),
-      ...(role === "seller"
-        ? {
-            financingStatus,
-          }
-        : {}),
-      ...(role === "lender"
-        ? {
-            requestedPrincipalCents: financing?.requestedPrincipalCents,
-            financingStatus,
-            offer: offerView,
-          }
-        : {}),
-      ...(role === "lender-candidate"
-        ? {
-            requestedPrincipalCents: financing?.requestedPrincipalCents,
-            financingStatus,
-            hasExistingOffer: offer !== null,
-          }
-        : {}),
-      ...(role === "uninvolved"
-        ? {
-            financingStatus,
-          }
-        : {}),
-    };
-  }
+  const activeTransaction: PureActiveTransactionSummary | null = null;
 
   const round: PureRoundView | null =
     state.round !== null

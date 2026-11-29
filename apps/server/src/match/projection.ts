@@ -14,7 +14,6 @@ import type {
   MatchSelfLoanView,
   MatchSelfView,
   PlayerId,
-  PrivateOpportunityView,
   RoomMemberId,
 } from "@interests/shared";
 import type { MatchMemberRecord, MatchRoomMember } from "./types.js";
@@ -107,16 +106,6 @@ export function buildMatchPlayerView(params: {
       })()
     : null;
 
-  const opportunity: PrivateOpportunityView | null = pureProjection.self
-    .opportunity
-    ? {
-        ...pureProjection.self.opportunity,
-        sellerNickname: getNicknameForPlayer(
-          pureProjection.self.opportunity.sellerPlayerId,
-        ),
-      }
-    : null;
-
   const loans: readonly MatchSelfLoanView[] = pureProjection.self.loans.map(
     (l) => ({
       id: l.id,
@@ -145,7 +134,6 @@ export function buildMatchPlayerView(params: {
     profile,
     offeredObjectives,
     selectedObjective,
-    opportunity,
     ownedAssets: pureProjection.self.ownedAssets,
     loans,
   };

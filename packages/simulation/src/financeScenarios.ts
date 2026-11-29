@@ -6,8 +6,8 @@ import {
   capturePropertyBasis,
   captureRecurringBasis,
   cents,
+  createGame,
   createProgress,
-  createQ1BusinessDiagnosticGame,
   type GameState,
   getActiveSpotlightPlayerId,
   type JournalEntry,
@@ -37,7 +37,7 @@ export type FinanceScenarioName = (typeof FINANCE_SCENARIO_NAMES)[number];
 
 function ready(seed = "m7-planning-1"): GameState {
   return completePassiveBaselineSetup(
-    createQ1BusinessDiagnosticGame({
+    createGame({
       gameId: "m7-finance-acceptance",
       seed,
       playerIds: STANDARD_SIMULATION_PLAYER_IDS,
@@ -163,38 +163,69 @@ export function runFinanceScenario(name: FinanceScenarioName) {
     }
   };
   if (name === "financed-acquisition") {
-    const opportunity = Object.values(state.opportunitiesById)[0];
-    if (!opportunity) throw new Error("Missing opportunity");
-    const buyer = opportunity.targetPlayerId;
+    const asset = Object.values(state.finance.assetsById).find(
+      (item) =>
+        item.kind === "business" && item.cashPolicyId === "starting-company-v1",
+    );
+    if (asset?.kind !== "business") throw new Error("Missing company");
+    const seller = state.playerOrder.find(
+      (id) => asset.ownershipByPlayerPpm[id] === 1_000_000,
+    );
+    const buyer = state.playerOrder.find(
+      (id) => id !== seller && state.finance.cashByPlayer[id]! >= 2_000_000,
+    );
     const lender = state.playerOrder.find(
       (id) =>
+        id !== seller &&
         id !== buyer &&
-        id !== opportunity.sellerPlayerId &&
         state.finance.cashByPlayer[id]! >= 2_000_000,
     );
-    if (!lender) throw new Error("Missing funded lender");
+    if (!seller || !buyer || !lender) throw new Error("Missing financed seats");
     command(first, { type: "BEGIN_ROUND" });
-    while (getActiveSpotlightPlayerId(state) !== buyer)
+    while (getActiveSpotlightPlayerId(state) !== seller)
       command(getActiveSpotlightPlayerId(state)!, { type: "PASS_SPOTLIGHT" });
-    command(buyer, {
-      type: "PURSUE_BUSINESS_WITH_PLAYER_LOAN",
-      opportunityId: opportunity.id,
-      buyerCashContributionCents: 3_000_000,
-      requestedPrincipalCents: 2_000_000,
+    command(seller, {
+      type: "OPEN_BUSINESS_CAPITAL",
+      assetId: asset.id,
+      terms: {
+        kind: "secondary-stake-sale",
+        sellerPlayerId: seller,
+        buyerPlayerId: buyer,
+        ownershipPpm: 100_000,
+        priceCents: 2_000_000,
+        loanRequests: [{ principalCents: 2_000_000, invitedLenderId: lender }],
+      },
     });
-    const transactionId = state.activeTransaction!.id;
+    const opened = state.activeTransaction;
+    if (opened?.kind !== "business-capital")
+      throw new Error("Missing capital proposal");
     command(lender, {
-      type: "SUBMIT_PLAYER_LOAN_OFFER",
-      transactionId,
+      type: "OFFER_BUSINESS_LOAN",
+      transactionId: opened.id,
+      expectedTermsRevision: opened.termsRevision,
+      slot: 0,
       annualRateBps: 1_000,
       termQuarters: 3,
     });
+    const offered = state.activeTransaction;
+    if (offered?.kind !== "business-capital") throw new Error("Missing offer");
     command(buyer, {
-      type: "ACCEPT_PLAYER_LOAN_OFFER",
-      transactionId,
-      expectedTermsRevision: 1,
+      type: "SELECT_BUSINESS_LOAN",
+      transactionId: offered.id,
+      expectedTermsRevision: offered.termsRevision,
+      slot: 0,
+      lenderPlayerId: lender,
     });
-    command(buyer, { type: "CLOSE_BUSINESS_PURCHASE", transactionId });
+    const selected = state.activeTransaction;
+    if (selected?.kind !== "business-capital")
+      throw new Error("Missing selection");
+    const binding = {
+      transactionId: selected.id,
+      expectedTermsRevision: selected.termsRevision,
+    };
+    for (const player of [seller, buyer, lender])
+      command(player, { type: "CONFIRM_BUSINESS_CAPITAL", ...binding });
+    command(seller, { type: "CLOSE_BUSINESS_CAPITAL", ...binding });
   } else if (name === "living-shortfall") {
     state = {
       ...state,
@@ -311,9 +342,7 @@ export function runFinanceScenario(name: FinanceScenarioName) {
   return {
     scenario: name,
     initialization:
-      name === "financed-acquisition"
-        ? "q1-business-diagnostic"
-        : "synthetic-diagnostic",
+      name === "financed-acquisition" ? "standard-v1" : "synthetic-diagnostic",
     injections:
       name === "post-maturity-recovery"
         ? [{ quarter: 4, playerId: first, cashCents: 100_000 }]

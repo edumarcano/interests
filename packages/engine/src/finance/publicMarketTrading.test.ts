@@ -1,3 +1,4 @@
+import { RECURRING_CONTENT_TEMPLATES } from "@interests/rules";
 import {
   asAssetId,
   asPlayerId,
@@ -10,6 +11,7 @@ import { applyPlayerCommand } from "../game/playerCommand";
 import { projectPlayerGameState } from "../game/playerView";
 import { assertGameState } from "../invariants/assertGameState";
 import type { GameState } from "../model/gameState";
+import { recurringInvestigationFeeCents } from "../opportunities/recurring";
 import { calculateRevaluedMarketValueCents } from "./markets";
 import { cents } from "./money";
 import { previewPublicMarketTrade } from "./publicMarketTrading";
@@ -240,23 +242,57 @@ describe("production public-market baskets", () => {
   });
   it("preserves reserved cash during planning and blocks execution during another transaction", () => {
     const original = setup();
-    const state: GameState = {
+    const partner = players[1]!;
+    const template = RECURRING_CONTENT_TEMPLATES.find(
+      (item) => item.id === "local-service-company",
+    )!;
+    const existing = original.content.cardsByPlayer[actor]!;
+    const card = {
+      ...existing,
+      templateId: template.id,
+      category: template.category,
+      askingPriceCents: cents(template.askingPriceCents),
+      investigationFeeCents: recurringInvestigationFeeCents(
+        template.askingPriceCents,
+      ),
+      facts: template.facts,
+    };
+    const funded: GameState = {
       ...original,
-      activeTransaction: {
-        id: asTransactionId("transaction-1"),
-        kind: "cash-business-purchase",
-        buyerPlayerId: actor,
-        sellerPlayerId: players[1]!,
-        assetId: asAssetId("fixture"),
-        purchasePriceCents: cents(99_999),
-        createdQuarter: 1,
-        reservation: {
-          playerId: actor,
-          amountCents: cents(99_999),
-          purpose: "purchase-price",
+      finance: {
+        ...original.finance,
+        cashByPlayer: {
+          ...original.finance.cashByPlayer,
+          [actor]: cents(100_000),
+          [partner]: cents(100_000),
         },
       },
+      content: {
+        ...original.content,
+        cardsByPlayer: { ...original.content.cardsByPlayer, [actor]: card },
+      },
     };
+    const opened = applyPlayerCommand(funded, actor, {
+      type: "OPEN_SHARED_RECURRING_ACQUISITION",
+      terms: {
+        opportunityId: card.id,
+        route: "cash",
+        leadCashCents: 99_999,
+        partnerPlayerId: partner,
+        partnerOwnershipPpm: 100_000,
+      },
+    });
+    if (!opened.ok) throw new Error(opened.code);
+    const tx = opened.state.activeTransaction;
+    if (tx?.kind !== "shared-recurring-acquisition")
+      throw new Error("Missing shared acquisition");
+    const confirmed = applyPlayerCommand(opened.state, actor, {
+      type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+      transactionId: tx.id,
+      expectedTermsRevision: tx.termsRevision,
+    });
+    if (!confirmed.ok) throw new Error(confirmed.code);
+    const state = confirmed.state;
     expect(previewPublicMarketTrade(state, actor, [buy(2)])).toEqual({
       ok: false,
       code: "INSUFFICIENT_AVAILABLE_CASH",

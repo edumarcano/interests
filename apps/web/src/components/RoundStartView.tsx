@@ -6,7 +6,6 @@ import type {
 import type React from "react";
 import { useState } from "react";
 import { EconomicConditionsSummary } from "./EconomicConditionsSummary.js";
-import { OpportunityCard } from "./OpportunityCard.js";
 import { PropertyPanel } from "./PropertyPanel.js";
 import { PublicMarketsPanel } from "./PublicMarketsPanel.js";
 import { SelfFinanceSummary } from "./SelfFinanceSummary.js";
@@ -109,15 +108,6 @@ export const RoundStartView: React.FC<Props> = ({
         isPaused={isPaused}
         onSendCommand={onSendCommand}
       />
-
-      {/* Private Opportunity Card (Target Buyer Only) */}
-      {match.self.opportunity && (
-        <OpportunityCard
-          opportunity={match.self.opportunity}
-          isPaused={isPaused}
-          onSendCommand={onSendCommand}
-        />
-      )}
 
       <div style={{ marginBottom: "2rem" }}>
         <h3

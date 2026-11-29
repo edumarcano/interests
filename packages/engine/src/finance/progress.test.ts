@@ -1,14 +1,14 @@
-import { asLoanId, asPlayerId, type PlayerId } from "@interests/shared";
+import {
+  asLoanId,
+  asPlayerId,
+  asTransactionId,
+  type PlayerId,
+} from "@interests/shared";
 import { describe, expect, it } from "vitest";
-import { createQ1BusinessDiagnosticGame } from "../game/createGame";
+import { createGame } from "../game/createGame";
 import { applyPlayerCommand } from "../game/playerCommand";
-import { getActiveSpotlightPlayerId } from "../game/round";
 import { assertGameState } from "../invariants/assertGameState";
 import type { BusinessAsset, GameState, PlayerLoan } from "../model/gameState";
-import {
-  closeCashBusinessPurchaseTransaction,
-  openCashBusinessPurchaseTransaction,
-} from "../transactions/cashBusinessPurchase";
 import { captureBusinessBasis } from "./businessSettlement";
 import { createZeroPublicMarketPortfolio } from "./markets";
 import { basisPoints, cents } from "./money";
@@ -23,7 +23,7 @@ import { settleQuarter } from "./settlement";
 
 const ids = ["a", "b", "c", "d"].map(asPlayerId);
 function ready(seed = "progress-test"): GameState {
-  let state = createQ1BusinessDiagnosticGame({
+  let state = createGame({
     gameId: "progress-test",
     seed,
     playerIds: ids,
@@ -77,6 +77,19 @@ function isolated(): GameState {
     finance,
     progress: createProgress(finance, ids),
   };
+}
+function soleCompany(state: GameState) {
+  const asset = Object.values(state.finance.assetsById).find(
+    (item): item is BusinessAsset =>
+      item.kind === "business" &&
+      Object.values(item.ownershipByPlayerPpm).some((ppm) => ppm === 1_000_000),
+  );
+  if (!asset) throw new Error("Missing company");
+  const seller = ids.find(
+    (id) => asset.ownershipByPlayerPpm[id] === 1_000_000,
+  )!;
+  const buyer = ids.find((id) => id !== seller)!;
+  return { asset, seller, buyer };
 }
 function loan(id: string, borrower: PlayerId, lender: PlayerId): PlayerLoan {
   return {
@@ -173,85 +186,6 @@ describe("canonical progress accounting", () => {
         .ownershipByPlayerPpm,
     ).toEqual({ [buyer]: 1_000_000 });
   });
-  it.each(["cash", "financed"] as const)(
-    "rejects cumulative gain overflow through the %s command without partial effects",
-    (funding) => {
-      let state = ready();
-      const opportunity = Object.values(state.opportunitiesById)[0]!;
-      const buyer = opportunity.targetPlayerId;
-      const seller = opportunity.sellerPlayerId;
-      const lender = ids.find((id) => id !== buyer && id !== seller)!;
-      function command(
-        actor: PlayerId,
-        payload: Parameters<typeof applyPlayerCommand>[2],
-      ) {
-        const result = applyPlayerCommand(state, actor, payload);
-        if (!result.ok) throw new Error(result.code);
-        state = result.state;
-      }
-      command(ids[0]!, { type: "BEGIN_ROUND" });
-      while (getActiveSpotlightPlayerId(state) !== buyer)
-        command(getActiveSpotlightPlayerId(state)!, { type: "PASS_SPOTLIGHT" });
-      state = {
-        ...state,
-        finance: {
-          ...state.finance,
-          cashByPlayer: {
-            ...state.finance.cashByPlayer,
-            [buyer]: cents(10_000_000),
-            [lender]: cents(10_000_000),
-          },
-        },
-        progress: {
-          byPlayer: {
-            ...state.progress.byPlayer,
-            [seller]: {
-              ...state.progress.byPlayer[seller]!,
-              realizedGainsCents: cents(-Number.MAX_SAFE_INTEGER),
-            },
-          },
-        },
-      };
-      assertGameState(state);
-      if (funding === "cash")
-        command(buyer, {
-          type: "PURSUE_BUSINESS_CASH",
-          opportunityId: opportunity.id,
-        });
-      else {
-        command(buyer, {
-          type: "PURSUE_BUSINESS_WITH_PLAYER_LOAN",
-          opportunityId: opportunity.id,
-          buyerCashContributionCents: 3_000_000,
-          requestedPrincipalCents: 2_000_000,
-        });
-        command(lender, {
-          type: "SUBMIT_PLAYER_LOAN_OFFER",
-          transactionId: state.activeTransaction!.id,
-          annualRateBps: 1_000,
-          termQuarters: 3,
-        });
-        command(buyer, {
-          type: "ACCEPT_PLAYER_LOAN_OFFER",
-          transactionId: state.activeTransaction!.id,
-          expectedTermsRevision: 1,
-        });
-      }
-      const before = structuredClone(state);
-      const rejected = applyPlayerCommand(state, buyer, {
-        type: "CLOSE_BUSINESS_PURCHASE",
-        transactionId: state.activeTransaction!.id,
-      });
-      expect(rejected).toMatchObject({
-        ok: false,
-        code: "DESTINATION_OVERFLOW",
-        state,
-        journalEntries: [],
-      });
-      expect(rejected.state).toBe(state);
-      expect(state).toEqual(before);
-    },
-  );
   it("initializes real opening costs and labor without fabricated objective history", () => {
     const state = ready();
     for (const id of ids) {
@@ -389,79 +323,48 @@ describe("canonical progress accounting", () => {
     });
   });
 
-  it("updates basis and actual realized losses atomically on a real business close", () => {
-    let state = ready();
-    const opportunity = Object.values(state.opportunitiesById)[0]!;
-    const buyer = opportunity.targetPlayerId,
-      seller = opportunity.sellerPlayerId;
-    const begun = applyPlayerCommand(state, ids[0]!, { type: "BEGIN_ROUND" });
-    if (!begun.ok) throw new Error(begun.code);
-    state = begun.state;
-    while (
-      state.playerOrder[
-        (state.currentQuarter - 1 + state.round!.spotlightsCompleted) % 4
-      ] !== buyer
-    ) {
-      const actor =
-        state.playerOrder[
-          (state.currentQuarter - 1 + state.round!.spotlightsCompleted) % 4
-        ]!;
-      const pass = applyPlayerCommand(state, actor, { type: "PASS_SPOTLIGHT" });
-      if (!pass.ok) throw new Error(pass.code);
-      state = pass.state;
-    }
-    state = {
-      ...state,
-      finance: {
-        ...state.finance,
-        cashByPlayer: {
-          ...state.finance.cashByPlayer,
-          [buyer]: cents(10_000_000),
-        },
-      },
-    };
-    const before = structuredClone(state);
-    const open = openCashBusinessPurchaseTransaction(state, {
-      buyerPlayerId: buyer,
-      sellerPlayerId: seller,
-      assetId: opportunity.assetId,
-      purchasePriceCents: opportunity.askingPriceCents,
-    });
-    if (!open.ok) throw new Error(open.code);
-    const closed = closeCashBusinessPurchaseTransaction(
-      open.state,
-      open.transactionId!,
+  it("updates basis and actual realized losses atomically on a business transfer", () => {
+    const state = ready();
+    const { asset, seller, buyer } = soleCompany(state);
+    const price = cents(
+      state.progress.byPlayer[seller]!.assetsById[asset.id]!.costCents + 1,
     );
-    if (!closed.ok) throw new Error(closed.code);
-    expect(closed.state.progress.byPlayer[seller]?.realizedGainsCents).toBe(
-      -1_000_000,
-    );
-    expect(closed.state.progress.byPlayer[seller]?.disposals).toEqual([
+    const cost =
+      state.progress.byPlayer[seller]!.assetsById[asset.id]!.costCents;
+    const before = structuredClone(state.progress);
+    const transferred = {
+      ...asset,
+      ownershipByPlayerPpm: { [buyer]: 1_000_000 },
+    } as BusinessAsset;
+    const next = recordBusinessPurchaseBasis(
+      state.progress,
+      seller,
+      buyer,
+      transferred,
+      price,
+      1,
       {
-        assetId: opportunity.assetId,
-        category: "business",
-        counterpartyPlayerId: buyer,
-        acquiredQuarter: 0,
-        soldQuarter: 1,
-        proceedsCents: 5_000_000,
-        costCents: 6_000_000,
-        referenceEquityCents: 6_000_000,
+        transactionId: asTransactionId("transaction-transfer"),
+        loansById: state.finance.loansById,
       },
-    ]);
-    expect(
-      closed.state.progress.byPlayer[seller]?.assetsById[opportunity.assetId],
-    ).toBeUndefined();
-    expect(
-      closed.state.progress.byPlayer[buyer]?.assetsById[opportunity.assetId],
-    ).toMatchObject({
-      costCents: 5_000_000,
+    );
+    expect(next.byPlayer[seller]?.realizedGainsCents).toBe(
+      before.byPlayer[seller]!.realizedGainsCents + price - cost,
+    );
+    expect(next.byPlayer[seller]?.assetsById[asset.id]).toBeUndefined();
+    expect(next.byPlayer[buyer]?.assetsById[asset.id]).toMatchObject({
+      costCents: price,
       acquiredQuarter: 1,
       ownershipPpm: 1_000_000,
     });
-    expect(
-      closed.state.progress.byPlayer[seller]?.profitableDisposalAssetIds,
-    ).toEqual([]);
-    expect(state).toEqual(before);
+    expect(next.byPlayer[seller]?.disposals.at(-1)).toMatchObject({
+      assetId: asset.id,
+      category: "business",
+      counterpartyPlayerId: buyer,
+      proceedsCents: price,
+      costCents: cost,
+    });
+    expect(state.progress).toEqual(before);
   });
 
   it("keeps recovered work pay separate from current recurring work and passive sources", () => {
@@ -539,9 +442,7 @@ describe("canonical progress accounting", () => {
 
   it("rejects gain overflow without mutating either party's acquisition evidence", () => {
     const state = ready();
-    const opportunity = Object.values(state.opportunitiesById)[0]!;
-    const buyer = opportunity.targetPlayerId,
-      seller = opportunity.sellerPlayerId;
+    const { asset: company, seller, buyer } = soleCompany(state);
     const progress = {
       byPlayer: {
         ...state.progress.byPlayer,
@@ -553,7 +454,7 @@ describe("canonical progress accounting", () => {
     };
     const before = structuredClone(progress);
     const asset = {
-      ...state.finance.assetsById[opportunity.assetId]!,
+      ...company,
       ownershipByPlayerPpm: { [buyer]: 1_000_000 },
     } as BusinessAsset;
     expect(() =>
@@ -562,7 +463,10 @@ describe("canonical progress accounting", () => {
         seller,
         buyer,
         asset,
-        cents(6_000_001),
+        cents(
+          state.progress.byPlayer[seller]!.assetsById[company.id]!.costCents +
+            1,
+        ),
         1,
       ),
     ).toThrow(RangeError);
@@ -571,9 +475,7 @@ describe("canonical progress accounting", () => {
 
   it("does not invent a zero cost when acquisition evidence is missing", () => {
     const state = ready();
-    const opportunity = Object.values(state.opportunitiesById)[0]!;
-    const buyer = opportunity.targetPlayerId,
-      seller = opportunity.sellerPlayerId;
+    const { asset: company, seller, buyer } = soleCompany(state);
     const progress = {
       byPlayer: {
         ...state.progress.byPlayer,
@@ -581,7 +483,7 @@ describe("canonical progress accounting", () => {
       },
     };
     const asset = {
-      ...state.finance.assetsById[opportunity.assetId]!,
+      ...company,
       ownershipByPlayerPpm: { [buyer]: 1_000_000 },
     } as BusinessAsset;
     expect(() =>

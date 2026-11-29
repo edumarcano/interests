@@ -7,14 +7,11 @@ import { createSoleOwnership } from "../finance/ownership";
 import { createProgress } from "../finance/progress";
 import { applyQuarterSettlement, settleQuarter } from "../finance/settlement";
 import { assertGameState } from "../invariants/assertGameState";
-import type { BusinessAsset, GameState } from "../model/gameState";
+import type { GameState } from "../model/gameState";
 import {
   applyCancelActiveTransaction,
-  applyCloseCashBusinessPurchaseTransaction,
   cancelActiveTransaction,
-  closeCashBusinessPurchaseTransaction,
-  openCashBusinessPurchaseTransaction,
-} from "../transactions/cashBusinessPurchase";
+} from "../transactions/cancelActiveTransaction";
 import { applyAction } from "./actions";
 import { createGame } from "./createGame";
 import { applyPlayerCommand } from "./playerCommand";
@@ -22,7 +19,6 @@ import {
   advanceSpotlight,
   beginRound,
   cancelActiveTransactionAndAdvanceSpotlight,
-  closeCashBusinessPurchaseAndAdvanceSpotlight,
   getActiveSpotlightPlayerId,
   getSpotlightOrder,
   resolveTerminalTransactionAndAdvanceSpotlight,
@@ -308,57 +304,43 @@ describe("Section 17: Required Engine Tests", () => {
     const readyState = chooseAllObjectives(createTestGame());
     const beginRes = beginRound(readyState);
     if (!beginRes.ok) throw new Error();
-
-    const bizId = asAssetId("biz-1");
-    const testBiz: BusinessAsset = {
-      id: bizId,
-      kind: "business",
-      cashPolicyId: "retained-profit-v1",
-      cashCents: cents(0),
-      operatingArrearsCents: cents(0),
-      annualRevenueCents: cents(5_000_000),
-      annualOperatingProfitCents: cents(1_000_000),
-      enterpriseValueCents: cents(10_000_000),
-      debtPrincipalCents: cents(0),
-      ownershipByPlayerPpm: createSoleOwnership(pB),
-    };
-
-    let stateWithBiz: GameState = {
-      ...beginRes.state,
-      finance: {
-        ...beginRes.state.finance,
-        cashByPlayer: {
-          ...beginRes.state.finance.cashByPlayer,
-          [pA]: cents(10_000_000),
-        },
-        quarterStartBasis: {
-          ...beginRes.state.finance.quarterStartBasis,
-          businessesById: {
-            ...beginRes.state.finance.quarterStartBasis.businessesById,
-            ...captureBusinessBasis({ [bizId]: testBiz }),
-          },
-        },
-        assetsById: {
-          ...beginRes.state.finance.assetsById,
-          [bizId]: testBiz,
-        },
+    let state = beginRes.state;
+    let actor = getActiveSpotlightPlayerId(state)!;
+    let asset = Object.values(state.finance.assetsById).find(
+      (item) =>
+        item.kind === "business" && (item.ownershipByPlayerPpm[actor] ?? 0) > 0,
+    );
+    while (!asset) {
+      const passed = advanceSpotlight(state, actor);
+      if (!passed.ok) throw new Error(passed.code);
+      state = passed.state;
+      if (state.round?.stage !== "spotlight") {
+        const next = beginRound(state);
+        if (!next.ok) throw new Error(next.code);
+        state = next.state;
+      }
+      actor = getActiveSpotlightPlayerId(state)!;
+      asset = Object.values(state.finance.assetsById).find(
+        (item) =>
+          item.kind === "business" &&
+          (item.ownershipByPlayerPpm[actor] ?? 0) > 0,
+      );
+    }
+    const buyer = state.playerOrder.find((id) => id !== actor)!;
+    const openTx = applyPlayerCommand(state, actor, {
+      type: "OPEN_BUSINESS_CAPITAL",
+      assetId: asset.id,
+      terms: {
+        kind: "secondary-stake-sale",
+        sellerPlayerId: actor,
+        buyerPlayerId: buyer,
+        ownershipPpm: 100_000,
+        priceCents: 100_000,
       },
-    };
-
-    stateWithBiz = {
-      ...stateWithBiz,
-      progress: createProgress(stateWithBiz.finance, stateWithBiz.playerOrder),
-    };
-    const openTx = openCashBusinessPurchaseTransaction(stateWithBiz, {
-      buyerPlayerId: pA,
-      sellerPlayerId: pB,
-      assetId: bizId,
-      purchasePriceCents: 5_000_000,
     });
     expect(openTx.ok).toBe(true);
-    if (!openTx.ok) throw new Error();
-
-    const passRes = advanceSpotlight(openTx.state, pA);
+    if (!openTx.ok) throw new Error(openTx.code);
+    const passRes = advanceSpotlight(openTx.state, actor);
     expect(passRes.ok).toBe(false);
     if (passRes.ok) throw new Error();
     expect(passRes.code).toBe("ACTIVE_TRANSACTION");
@@ -567,243 +549,6 @@ describe("Section 17: Required Engine Tests", () => {
     expect(failResult.journalEntries).toEqual([]);
   });
 
-  it("16. business transaction initiation rejects outside a spotlight", () => {
-    const readyState = chooseAllObjectives(createTestGame());
-    expect(readyState.round?.stage).toBe("round-start");
-
-    const bizId = asAssetId("biz-open-test");
-    const testBiz: BusinessAsset = {
-      id: bizId,
-      kind: "business",
-      cashPolicyId: "retained-profit-v1",
-      cashCents: cents(0),
-      operatingArrearsCents: cents(0),
-      annualRevenueCents: cents(5_000_000),
-      annualOperatingProfitCents: cents(1_000_000),
-      enterpriseValueCents: cents(10_000_000),
-      debtPrincipalCents: cents(0),
-      ownershipByPlayerPpm: createSoleOwnership(pB),
-    };
-
-    let stateWithBiz: GameState = {
-      ...readyState,
-      finance: {
-        ...readyState.finance,
-        cashByPlayer: {
-          ...readyState.finance.cashByPlayer,
-          [pA]: cents(10_000_000),
-        },
-        quarterStartBasis: {
-          ...readyState.finance.quarterStartBasis,
-          businessesById: {
-            ...readyState.finance.quarterStartBasis.businessesById,
-            ...captureBusinessBasis({ [bizId]: testBiz }),
-          },
-        },
-        assetsById: {
-          ...readyState.finance.assetsById,
-          [bizId]: testBiz,
-        },
-      },
-    };
-
-    stateWithBiz = {
-      ...stateWithBiz,
-      progress: createProgress(stateWithBiz.finance, stateWithBiz.playerOrder),
-    };
-    const openTx = openCashBusinessPurchaseTransaction(stateWithBiz, {
-      buyerPlayerId: pA,
-      sellerPlayerId: pB,
-      assetId: bizId,
-      purchasePriceCents: 5_000_000,
-    });
-    expect(openTx.ok).toBe(false);
-    if (openTx.ok) throw new Error();
-    expect(openTx.code).toBe("WRONG_ROUND_STAGE");
-  });
-
-  it("17. business transaction initiation rejects a non-active buyer", () => {
-    const readyState = chooseAllObjectives(createTestGame());
-    const spotlightState = (
-      beginRound(readyState) as { ok: true; state: GameState }
-    ).state;
-    expect(getActiveSpotlightPlayerId(spotlightState)).toBe(pA);
-
-    const bizId = asAssetId("biz-open-test");
-    const testBiz: BusinessAsset = {
-      id: bizId,
-      kind: "business",
-      cashPolicyId: "retained-profit-v1",
-      cashCents: cents(0),
-      operatingArrearsCents: cents(0),
-      annualRevenueCents: cents(5_000_000),
-      annualOperatingProfitCents: cents(1_000_000),
-      enterpriseValueCents: cents(10_000_000),
-      debtPrincipalCents: cents(0),
-      ownershipByPlayerPpm: createSoleOwnership(pA),
-    };
-
-    let stateWithBiz: GameState = {
-      ...spotlightState,
-      finance: {
-        ...spotlightState.finance,
-        cashByPlayer: {
-          ...spotlightState.finance.cashByPlayer,
-          [pB]: cents(10_000_000),
-        },
-        quarterStartBasis: {
-          ...spotlightState.finance.quarterStartBasis,
-          businessesById: {
-            ...spotlightState.finance.quarterStartBasis.businessesById,
-            ...captureBusinessBasis({ [bizId]: testBiz }),
-          },
-        },
-        assetsById: {
-          ...spotlightState.finance.assetsById,
-          [bizId]: testBiz,
-        },
-      },
-    };
-
-    // pB tries to buy while pA is active spotlight
-    stateWithBiz = {
-      ...stateWithBiz,
-      progress: createProgress(stateWithBiz.finance, stateWithBiz.playerOrder),
-    };
-    const openTx = openCashBusinessPurchaseTransaction(stateWithBiz, {
-      buyerPlayerId: pB,
-      sellerPlayerId: pA,
-      assetId: bizId,
-      purchasePriceCents: 5_000_000,
-    });
-    expect(openTx.ok).toBe(false);
-    if (openTx.ok) throw new Error();
-    expect(openTx.code).toBe("NOT_ACTIVE_SPOTLIGHT");
-  });
-
-  it("18. active spotlight buyer can open the transaction", () => {
-    const readyState = chooseAllObjectives(createTestGame());
-    const spotlightState = (
-      beginRound(readyState) as { ok: true; state: GameState }
-    ).state;
-
-    const bizId = asAssetId("biz-open-test");
-    const testBiz: BusinessAsset = {
-      id: bizId,
-      kind: "business",
-      cashPolicyId: "retained-profit-v1",
-      cashCents: cents(0),
-      operatingArrearsCents: cents(0),
-      annualRevenueCents: cents(5_000_000),
-      annualOperatingProfitCents: cents(1_000_000),
-      enterpriseValueCents: cents(10_000_000),
-      debtPrincipalCents: cents(0),
-      ownershipByPlayerPpm: createSoleOwnership(pB),
-    };
-
-    let stateWithBiz: GameState = {
-      ...spotlightState,
-      finance: {
-        ...spotlightState.finance,
-        cashByPlayer: {
-          ...spotlightState.finance.cashByPlayer,
-          [pA]: cents(10_000_000),
-        },
-        quarterStartBasis: {
-          ...spotlightState.finance.quarterStartBasis,
-          businessesById: {
-            ...spotlightState.finance.quarterStartBasis.businessesById,
-            ...captureBusinessBasis({ [bizId]: testBiz }),
-          },
-        },
-        assetsById: {
-          ...spotlightState.finance.assetsById,
-          [bizId]: testBiz,
-        },
-      },
-    };
-
-    stateWithBiz = {
-      ...stateWithBiz,
-      progress: createProgress(stateWithBiz.finance, stateWithBiz.playerOrder),
-    };
-    const openTx = openCashBusinessPurchaseTransaction(stateWithBiz, {
-      buyerPlayerId: pA,
-      sellerPlayerId: pB,
-      assetId: bizId,
-      purchasePriceCents: 5_000_000,
-    });
-    expect(openTx.ok).toBe(true);
-    if (!openTx.ok) throw new Error();
-    expect(openTx.state.activeTransaction).not.toBeNull();
-  });
-
-  it("19. existing one-active-transaction invariant remains intact", () => {
-    const readyState = chooseAllObjectives(createTestGame());
-    const spotlightState = (
-      beginRound(readyState) as { ok: true; state: GameState }
-    ).state;
-
-    const bizId = asAssetId("biz-open-test");
-    const testBiz: BusinessAsset = {
-      id: bizId,
-      kind: "business",
-      cashPolicyId: "retained-profit-v1",
-      cashCents: cents(0),
-      operatingArrearsCents: cents(0),
-      annualRevenueCents: cents(5_000_000),
-      annualOperatingProfitCents: cents(1_000_000),
-      enterpriseValueCents: cents(10_000_000),
-      debtPrincipalCents: cents(0),
-      ownershipByPlayerPpm: createSoleOwnership(pB),
-    };
-
-    let stateWithBiz: GameState = {
-      ...spotlightState,
-      finance: {
-        ...spotlightState.finance,
-        cashByPlayer: {
-          ...spotlightState.finance.cashByPlayer,
-          [pA]: cents(10_000_000),
-        },
-        quarterStartBasis: {
-          ...spotlightState.finance.quarterStartBasis,
-          businessesById: {
-            ...spotlightState.finance.quarterStartBasis.businessesById,
-            ...captureBusinessBasis({ [bizId]: testBiz }),
-          },
-        },
-        assetsById: {
-          ...spotlightState.finance.assetsById,
-          [bizId]: testBiz,
-        },
-      },
-    };
-
-    stateWithBiz = {
-      ...stateWithBiz,
-      progress: createProgress(stateWithBiz.finance, stateWithBiz.playerOrder),
-    };
-    const open1 = openCashBusinessPurchaseTransaction(stateWithBiz, {
-      buyerPlayerId: pA,
-      sellerPlayerId: pB,
-      assetId: bizId,
-      purchasePriceCents: 2_000_000,
-    });
-    expect(open1.ok).toBe(true);
-    if (!open1.ok) throw new Error();
-
-    const open2 = openCashBusinessPurchaseTransaction(open1.state, {
-      buyerPlayerId: pA,
-      sellerPlayerId: pB,
-      assetId: bizId,
-      purchasePriceCents: 2_000_000,
-    });
-    expect(open2.ok).toBe(false);
-    if (open2.ok) throw new Error();
-    expect(open2.code).toBe("ACTIVE_TRANSACTION_EXISTS");
-  });
-
   it("20. assertGameState rejects malformed round state", () => {
     const choosingState = createTestGame();
     // 1. objective-choosing requires round === null
@@ -885,417 +630,140 @@ describe("Section 17: Required Engine Tests", () => {
   });
 });
 
-describe("Orchestration Composition: Terminal Transactions & Spotlight Completion", () => {
-  function setupSpotlightWithBusiness(spotlightIndex: number): {
-    state: GameState;
-    buyerPlayerId: typeof pA;
-    sellerPlayerId: typeof pB;
-    bizId: ReturnType<typeof asAssetId>;
-    txId: ReturnType<typeof asTransactionId>;
-  } {
+describe("business-capital terminal orchestration", () => {
+  function proposed(spotlightIndex: number) {
     const readyState = chooseAllObjectives(createTestGame());
-    let state = (beginRound(readyState) as { ok: true; state: GameState })
-      .state;
-
-    // Advance to the desired spotlight index
-    for (let i = 0; i < spotlightIndex; i++) {
-      const activePlayer = getActiveSpotlightPlayerId(state)!;
-      const pass = advanceSpotlight(state, activePlayer);
-      expect(pass.ok).toBe(true);
-      if (!pass.ok) throw new Error();
-      state = pass.state;
+    const begun = beginRound(readyState);
+    if (!begun.ok) throw new Error(begun.code);
+    let state = begun.state;
+    while ((state.round?.spotlightsCompleted ?? 0) < spotlightIndex) {
+      const actor = getActiveSpotlightPlayerId(state)!;
+      const passed = advanceSpotlight(state, actor);
+      if (!passed.ok) throw new Error(passed.code);
+      state = passed.state;
     }
-
-    const buyerPlayerId = getActiveSpotlightPlayerId(state)!;
-    const sellerPlayerId = state.playerOrder.find(
-      (id) => id !== buyerPlayerId,
-    )!;
-    const bizId = asAssetId(`biz-${spotlightIndex}`);
-
-    const testBiz: BusinessAsset = {
-      id: bizId,
-      kind: "business",
-      cashPolicyId: "retained-profit-v1",
-      cashCents: cents(0),
-      operatingArrearsCents: cents(0),
-      annualRevenueCents: cents(5_000_000),
-      annualOperatingProfitCents: cents(1_000_000),
-      enterpriseValueCents: cents(10_000_000),
-      debtPrincipalCents: cents(0),
-      ownershipByPlayerPpm: createSoleOwnership(sellerPlayerId),
-    };
-
-    let stateWithBiz: GameState = {
-      ...state,
-      finance: {
-        ...state.finance,
-        cashByPlayer: {
-          ...state.finance.cashByPlayer,
-          [buyerPlayerId]: cents(10_000_000),
-        },
-        quarterStartBasis: {
-          ...state.finance.quarterStartBasis,
-          businessesById: {
-            ...state.finance.quarterStartBasis.businessesById,
-            ...captureBusinessBasis({ [bizId]: testBiz }),
-          },
-        },
-        assetsById: {
-          ...state.finance.assetsById,
-          [bizId]: testBiz,
-        },
+    let seller = getActiveSpotlightPlayerId(state)!;
+    let asset = Object.values(state.finance.assetsById).find(
+      (item) =>
+        item.kind === "business" &&
+        (item.ownershipByPlayerPpm[seller] ?? 0) > 0,
+    );
+    while (!asset) {
+      const passed = advanceSpotlight(state, seller);
+      if (!passed.ok) throw new Error(passed.code);
+      state = passed.state;
+      if (state.round?.stage !== "spotlight") {
+        const next = beginRound(state);
+        if (!next.ok) throw new Error(next.code);
+        state = next.state;
+      }
+      seller = getActiveSpotlightPlayerId(state)!;
+      asset = Object.values(state.finance.assetsById).find(
+        (item) =>
+          item.kind === "business" &&
+          (item.ownershipByPlayerPpm[seller] ?? 0) > 0,
+      );
+    }
+    const buyer = state.playerOrder.find((id) => id !== seller)!;
+    const opened = applyPlayerCommand(state, seller, {
+      type: "OPEN_BUSINESS_CAPITAL",
+      assetId: asset.id,
+      terms: {
+        kind: "secondary-stake-sale",
+        sellerPlayerId: seller,
+        buyerPlayerId: buyer,
+        ownershipPpm: 100_000,
+        priceCents: 100_000,
       },
-    };
-
-    stateWithBiz = {
-      ...stateWithBiz,
-      progress: createProgress(stateWithBiz.finance, stateWithBiz.playerOrder),
-    };
-    const openTx = openCashBusinessPurchaseTransaction(stateWithBiz, {
-      buyerPlayerId,
-      sellerPlayerId,
-      assetId: bizId,
-      purchasePriceCents: 5_000_000,
     });
-    expect(openTx.ok).toBe(true);
-    if (!openTx.ok) throw new Error();
-
+    if (!opened.ok) throw new Error(opened.code);
+    const tx = opened.state.activeTransaction;
+    if (tx?.kind !== "business-capital") throw new Error("Missing proposal");
     return {
-      state: openTx.state,
-      buyerPlayerId: buyerPlayerId as typeof pA,
-      sellerPlayerId: sellerPlayerId as typeof pB,
-      bizId,
-      txId: openTx.transactionId!,
+      state: opened.state,
+      seller,
+      buyer,
+      txId: tx.id,
+      revision: tx.termsRevision,
     };
   }
 
-  it("1. intermediate transaction close advances spotlight with exactly revision + 1 total", () => {
-    // Spotlight 0: pA
-    const { state, buyerPlayerId, sellerPlayerId, bizId, txId } =
-      setupSpotlightWithBusiness(0);
-
-    const inputRevision = state.revision;
-    const pACashBefore = state.finance.cashByPlayer[buyerPlayerId]!;
-    const pBCashBefore = state.finance.cashByPlayer[sellerPlayerId]!;
-
-    const result = closeCashBusinessPurchaseAndAdvanceSpotlight(
-      state,
-      buyerPlayerId,
-      txId,
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error();
-
-    // 1. Revision incremented by EXACTLY 1 total
-    expect(result.state.revision).toBe(inputRevision + 1);
-
-    // 2. Active transaction cleared
-    expect(result.state.activeTransaction).toBeNull();
-
-    // 3. Spotlight advanced to spotlight 1 (pB)
-    expect(result.state.round?.stage).toBe("spotlight");
-    expect(result.state.round?.spotlightsCompleted).toBe(1);
-    expect(getActiveSpotlightPlayerId(result.state)).toBe(pB);
-
-    // 4. Transaction effects applied
-    expect(result.state.finance.cashByPlayer[buyerPlayerId]).toBe(
-      pACashBefore - 5_000_000,
-    );
-    expect(result.state.finance.cashByPlayer[sellerPlayerId]).toBe(
-      pBCashBefore + 5_000_000,
-    );
-    const updatedBiz = result.state.finance.assetsById[bizId] as BusinessAsset;
-    expect(updatedBiz.ownershipByPlayerPpm[buyerPlayerId]).toBe(1_000_000);
-
-    // 5. Transaction journal entries emitted
-    expect(result.journalEntries).toHaveLength(1);
-    expect(result.journalEntries[0]?.reason).toBe("business-purchase");
-
-    // 6. Quarter remains 1; no settlement ran
-    expect(result.state.currentQuarter).toBe(1);
-    expect(result.state.lastSettledQuarter).toBe(0);
-  });
-
-  it("2. intermediate transaction cancel advances spotlight with exactly revision + 1 total and releases reservations", () => {
-    // Spotlight 1: pB
-    const { state, buyerPlayerId, sellerPlayerId, bizId, txId } =
-      setupSpotlightWithBusiness(1);
-
-    const inputRevision = state.revision;
-    const buyerCashBefore = state.finance.cashByPlayer[buyerPlayerId]!;
-
+  it("cancels an intermediate proposal once and releases the spotlight", () => {
+    const { state, seller, txId } = proposed(0);
     const result = cancelActiveTransactionAndAdvanceSpotlight(
       state,
-      buyerPlayerId,
-      txId,
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error();
-
-    // 1. Revision incremented by EXACTLY 1 total
-    expect(result.state.revision).toBe(inputRevision + 1);
-
-    // 2. Active transaction cleared
-    expect(result.state.activeTransaction).toBeNull();
-
-    // 3. Spotlight advanced to spotlight 2 (pC)
-    expect(result.state.round?.stage).toBe("spotlight");
-    expect(result.state.round?.spotlightsCompleted).toBe(2);
-    expect(getActiveSpotlightPlayerId(result.state)).toBe(pC);
-
-    // 4. Cash and ownership unchanged
-    expect(result.state.finance.cashByPlayer[buyerPlayerId]).toBe(
-      buyerCashBefore,
-    );
-    const biz = result.state.finance.assetsById[bizId] as BusinessAsset;
-    expect(biz.ownershipByPlayerPpm[sellerPlayerId]).toBe(1_000_000);
-
-    // 5. Zero journal entries for cancellation
-    expect(result.journalEntries).toHaveLength(0);
-
-    // 6. No settlement
-    expect(result.state.currentQuarter).toBe(1);
-  });
-
-  it("3. final spotlight transaction close atomically closes transaction, runs settlement, and enters Q2 round-start with exactly revision + 1 total", () => {
-    // Spotlight 3: 4th and final spotlight of Quarter 1 (pD)
-    const { state, buyerPlayerId, sellerPlayerId, bizId, txId } =
-      setupSpotlightWithBusiness(3);
-
-    expect(state.round?.spotlightsCompleted).toBe(3);
-    const inputRevision = state.revision;
-
-    const result = closeCashBusinessPurchaseAndAdvanceSpotlight(
-      state,
-      buyerPlayerId,
-      txId,
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error();
-
-    // 1. Revision incremented by EXACTLY 1 total from input state
-    expect(result.state.revision).toBe(inputRevision + 1);
-
-    // 2. Active transaction cleared
-    expect(result.state.activeTransaction).toBeNull();
-
-    // 3. Business ownership transferred
-    const updatedBiz = result.state.finance.assetsById[bizId] as BusinessAsset;
-    expect(updatedBiz.ownershipByPlayerPpm[buyerPlayerId]).toBe(1_000_000);
-
-    // 4. Settlement completed: quarter advanced to 2, last settled to 1
-    expect(result.state.currentQuarter).toBe(2);
-    expect(result.state.lastSettledQuarter).toBe(1);
-
-    // 5. Round reset to round-start for Quarter 2
-    expect(result.state.round).toEqual({
-      stage: "round-start",
-      spotlightsCompleted: 0,
-    });
-
-    // 6. Q2 spotlight order rotates deterministically
-    expect(getSpotlightOrder(result.state)).toEqual([pB, pC, pD, pA]);
-
-    // 7. Journal entries: transaction entries first, then settlement entries
-    expect(result.journalEntries.length).toBeGreaterThan(1);
-    expect(result.journalEntries[0]?.reason).toBe("business-purchase");
-    expect(result.journalEntries[0]?.relatedAssetId).toBe(bizId);
-
-    // Remaining journal entries are from quarterly settlement
-    const settlementReasons = result.journalEntries
-      .slice(1)
-      .map((e) => e.reason);
-    expect(settlementReasons).toContain("recurring-personal-income");
-    expect(settlementReasons).toContain("recurring-living-expense");
-  });
-
-  it("4. deterministic combined journal ordering: transaction entries precede settlement entries", () => {
-    const { state, buyerPlayerId, bizId, txId } = setupSpotlightWithBusiness(3);
-
-    const result = closeCashBusinessPurchaseAndAdvanceSpotlight(
-      state,
-      buyerPlayerId,
-      txId,
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error();
-
-    // First entry is strictly the business purchase closing transaction
-    expect(result.journalEntries[0]).toMatchObject({
-      reason: "business-purchase",
-      relatedAssetId: bizId,
-      relatedTransactionId: txId,
-      quarter: 1,
-    });
-
-    // Subsequent entries are settlement postings for quarter 1
-    for (let i = 1; i < result.journalEntries.length; i++) {
-      expect(result.journalEntries[i]?.quarter).toBe(1);
-      expect(result.journalEntries[i]?.relatedTransactionId).toBeUndefined();
-    }
-  });
-
-  it("5. terminal transaction failure leaves state completely unchanged", () => {
-    const { state, buyerPlayerId } = setupSpotlightWithBusiness(0);
-    const nonExistentTxId = asTransactionId("tx-does-not-exist");
-
-    const result = closeCashBusinessPurchaseAndAdvanceSpotlight(
-      state,
-      buyerPlayerId,
-      nonExistentTxId,
-    );
-
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error();
-    expect(result.code).toBe("TRANSACTION_ID_MISMATCH");
-
-    // State returned is the identical original state
-    expect(result.state).toBe(state);
-    expect(result.state.revision).toBe(state.revision);
-    expect(result.state.activeTransaction).not.toBeNull();
-    expect(result.state.round?.spotlightsCompleted).toBe(0);
-    expect(result.journalEntries).toHaveLength(0);
-  });
-
-  it("6. non-active player cannot close or cancel transaction", () => {
-    // Spotlight 0: pA is active, pB is not
-    const { state, txId } = setupSpotlightWithBusiness(0);
-
-    const result = closeCashBusinessPurchaseAndAdvanceSpotlight(
-      state,
-      pB,
-      txId,
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error();
-    expect(result.code).toBe("NOT_ACTIVE_SPOTLIGHT");
-    expect(result.state).toBe(state);
-  });
-
-  it("7. final settlement failure rolls back the entire composed transition atomically", () => {
-    // Spotlight 3: pD is active.
-    const { state, buyerPlayerId, sellerPlayerId, bizId, txId } =
-      setupSpotlightWithBusiness(3);
-
-    // Closing consumes the last available journal ID; settlement must roll back the whole command.
-    const insolventState: GameState = {
-      ...state,
-      counters: { ...state.counters, journal: Number.MAX_SAFE_INTEGER - 1 },
-    };
-
-    const initialRevision = insolventState.revision;
-    const buyerCashBefore = insolventState.finance.cashByPlayer[buyerPlayerId]!;
-    const sellerCashBefore =
-      insolventState.finance.cashByPlayer[sellerPlayerId]!;
-
-    const result = closeCashBusinessPurchaseAndAdvanceSpotlight(
-      insolventState,
-      buyerPlayerId,
-      txId,
-    );
-
-    // Composed operation MUST reject atomically
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error();
-    expect(result.code).toBe("JOURNAL_ID_EXHAUSTED");
-
-    // The returned state is the ORIGINAL state before the transaction
-    expect(result.state).toBe(insolventState);
-    expect(result.state.revision).toBe(initialRevision);
-    expect(result.state.activeTransaction?.id).toBe(txId);
-    expect(result.state.round?.spotlightsCompleted).toBe(3);
-    expect(result.state.currentQuarter).toBe(1);
-
-    // Business ownership was NOT transferred
-    const biz = result.state.finance.assetsById[bizId] as BusinessAsset;
-    expect(biz.ownershipByPlayerPpm[sellerPlayerId]).toBe(1_000_000);
-    expect(biz.ownershipByPlayerPpm[buyerPlayerId]).toBeUndefined();
-
-    // Cash was NOT moved
-    expect(result.state.finance.cashByPlayer[buyerPlayerId]).toBe(
-      buyerCashBefore,
-    );
-    expect(result.state.finance.cashByPlayer[sellerPlayerId]).toBe(
-      sellerCashBefore,
-    );
-
-    // Zero journal entries emitted
-    expect(result.journalEntries).toHaveLength(0);
-  });
-
-  it("final close advances once while recording another player's living shortfall", () => {
-    const { state, buyerPlayerId, bizId, txId } = setupSpotlightWithBusiness(3);
-    const short: GameState = stageOpeningFixture({
-      ...state,
-      finance: {
-        ...state.finance,
-        recurringByPlayer: {
-          ...state.finance.recurringByPlayer,
-          [pC]: {
-            quarterlyIncomeCents: cents(0),
-            quarterlyLivingExpenseCents: cents(500_000_000),
-          },
-        },
-      },
-    });
-    const result = closeCashBusinessPurchaseAndAdvanceSpotlight(
-      short,
-      buyerPlayerId,
+      seller,
       txId,
     );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.code);
     expect(result.state.revision).toBe(state.revision + 1);
-    expect(result.state.currentQuarter).toBe(2);
     expect(result.state.activeTransaction).toBeNull();
-    expect(result.state.finance.livingArrearsByPlayer[pC]).toBeGreaterThan(0);
-    expect(
-      result.state.finance.assetsById[bizId]?.ownershipByPlayerPpm[
-        buyerPlayerId
-      ],
-    ).toBe(1_000_000);
-    expect(result.settlementOutcome).toEqual(
-      result.state.finance.lastSettlement,
+    expect(result.state.round?.spotlightsCompleted).toBe(
+      (state.round?.spotlightsCompleted ?? 0) + 1,
     );
+    expect(result.state.finance.cashByPlayer).toEqual(
+      state.finance.cashByPlayer,
+    );
+    expect(result.journalEntries).toEqual([]);
   });
 
-  it("8. un-revisioned primitives and trusted settleQuarter preserve exact revision behavior", () => {
-    const { state, txId } = setupSpotlightWithBusiness(0);
+  it("rejects cancellation by another player without changing state", () => {
+    const { state, buyer, txId } = proposed(0);
+    const result = cancelActiveTransactionAndAdvanceSpotlight(
+      state,
+      buyer,
+      txId,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error("Expected rejection");
+    expect(result.state).toBe(state);
+    expect(result.journalEntries).toEqual([]);
+  });
 
-    // applyCancelActiveTransaction keeps revision unchanged
-    const unrevCancel = applyCancelActiveTransaction(state, txId);
-    expect(unrevCancel.ok).toBe(true);
-    if (!unrevCancel.ok) throw new Error();
-    expect(unrevCancel.state.revision).toBe(state.revision);
+  it("keeps unrevisioned cancellation stable and revisioned cancellation at plus one", () => {
+    const { state, txId } = proposed(0);
+    const unrevised = applyCancelActiveTransaction(state, txId);
+    expect(unrevised.ok).toBe(true);
+    if (!unrevised.ok) throw new Error(unrevised.code);
+    expect(unrevised.state.revision).toBe(state.revision);
+    const revised = cancelActiveTransaction(state, txId);
+    expect(revised.ok).toBe(true);
+    if (!revised.ok) throw new Error(revised.code);
+    expect(revised.state.revision).toBe(state.revision + 1);
+    expect(revised.state.activeTransaction).toBeNull();
+  });
 
-    // cancelActiveTransaction bumps revision by exactly 1
-    const revCancel = cancelActiveTransaction(state, txId);
-    expect(revCancel.ok).toBe(true);
-    if (!revCancel.ok) throw new Error();
-    expect(revCancel.state.revision).toBe(state.revision + 1);
-
-    // applyCloseCashBusinessPurchaseTransaction keeps revision unchanged
-    const unrevClose = applyCloseCashBusinessPurchaseTransaction(state, txId);
-    expect(unrevClose.ok).toBe(true);
-    if (!unrevClose.ok) throw new Error();
-    expect(unrevClose.state.revision).toBe(state.revision);
-
-    // closeCashBusinessPurchaseTransaction bumps revision by exactly 1
-    const revClose = closeCashBusinessPurchaseTransaction(state, txId);
-    expect(revClose.ok).toBe(true);
-    if (!revClose.ok) throw new Error();
-    expect(revClose.state.revision).toBe(state.revision + 1);
-
-    // applyQuarterSettlement keeps revision unchanged
-    const unrevSettle = applyQuarterSettlement(revCancel.state, { quarter: 1 });
-    expect(unrevSettle.ok).toBe(true);
-    if (!unrevSettle.ok) throw new Error();
-    expect(unrevSettle.state.revision).toBe(revCancel.state.revision);
-
-    // trusted settleQuarter bumps revision by 1
-    const revSettle = settleQuarter(revCancel.state, { quarter: 1 });
-    expect(revSettle.ok).toBe(true);
-    if (!revSettle.ok) throw new Error();
-    expect(revSettle.state.revision).toBe(revCancel.state.revision + 1);
+  it("closes a confirmed stake and settles exactly once on the final spotlight", () => {
+    const { state, seller, buyer, txId, revision } = proposed(3);
+    const binding = { transactionId: txId, expectedTermsRevision: revision };
+    let current = state;
+    for (const player of [seller, buyer]) {
+      const confirmed = applyPlayerCommand(current, player, {
+        type: "CONFIRM_BUSINESS_CAPITAL",
+        ...binding,
+      });
+      if (!confirmed.ok) throw new Error(confirmed.code);
+      current = confirmed.state;
+    }
+    const closed = applyPlayerCommand(current, seller, {
+      type: "CLOSE_BUSINESS_CAPITAL",
+      ...binding,
+    });
+    expect(closed.ok).toBe(true);
+    if (!closed.ok) throw new Error(closed.code);
+    expect(closed.state.revision).toBe(current.revision + 1);
+    expect(closed.state.activeTransaction).toBeNull();
+    if ((current.round?.spotlightsCompleted ?? 0) === 3) {
+      expect(closed.state.currentQuarter).toBe(current.currentQuarter + 1);
+      expect(closed.state.finance.lastSettlement?.quarter).toBe(
+        current.currentQuarter,
+      );
+    } else {
+      expect(closed.state.round?.spotlightsCompleted).toBe(
+        (current.round?.spotlightsCompleted ?? 0) + 1,
+      );
+    }
+    assertGameState(closed.state);
   });
 });

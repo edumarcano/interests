@@ -7,7 +7,6 @@ import type {
   ExpandBusinessCommandPayload,
   FundRecurringLoanCommand,
   JointPropertyCommand,
-  OpportunityId,
   PlayerId,
   PropertyAcquisitionCommand,
   PropertyCommand,
@@ -25,11 +24,6 @@ import { tradePublicMarketsAndAdvanceSpotlight } from "../finance/publicMarketTr
 import type { GameState } from "../model/gameState.js";
 import { pursueFinale } from "../objectives/finale";
 import {
-  investigatePrivateBusinessPurchaseOpportunity,
-  pursuePrivateBusinessPurchaseOpportunity,
-  pursuePrivateBusinessPurchaseOpportunityWithFinancingRequest,
-} from "../opportunities/privateBusinessPurchase.js";
-import {
   investigateRecurringOpportunity,
   setPlayerFocus,
 } from "../opportunities/recurring";
@@ -38,10 +32,6 @@ import { fundRecurringLoan } from "../opportunities/recurringLending";
 import { acquireRecurringOpportunity } from "../opportunities/recurringPurchase";
 import { applyBusinessAuctionCommand } from "../transactions/businessAuction";
 import { applyBusinessCapitalCommand } from "../transactions/businessCapital";
-import {
-  acceptPlayerLoanFinancingOffer,
-  submitPlayerLoanFinancingOffer,
-} from "../transactions/cashBusinessPurchase.js";
 import { applyJointPropertyCommand } from "../transactions/jointProperty";
 import { applyPropertyAcquisitionCommand } from "../transactions/propertyAcquisition";
 import { applySharedRecurringAcquisitionCommand } from "../transactions/sharedRecurringAcquisition";
@@ -52,7 +42,6 @@ import {
   advanceSpotlight,
   beginRound,
   cancelActiveTransactionAndAdvanceSpotlight,
-  closeCashBusinessPurchaseAndAdvanceSpotlight,
 } from "./round.js";
 
 export interface WireChooseObjectiveCommand {
@@ -71,36 +60,6 @@ export interface WirePassSpotlightCommand {
 export interface WireInvestigateOpportunityCommand {
   readonly type: "INVESTIGATE_OPPORTUNITY";
   readonly opportunityId: string;
-}
-
-export interface WirePursueBusinessCashCommand {
-  readonly type: "PURSUE_BUSINESS_CASH";
-  readonly opportunityId: string;
-}
-
-export interface WirePursueBusinessWithPlayerLoanCommand {
-  readonly type: "PURSUE_BUSINESS_WITH_PLAYER_LOAN";
-  readonly opportunityId: string;
-  readonly buyerCashContributionCents: number;
-  readonly requestedPrincipalCents: number;
-}
-
-export interface WireSubmitPlayerLoanOfferCommand {
-  readonly type: "SUBMIT_PLAYER_LOAN_OFFER";
-  readonly transactionId: string;
-  readonly annualRateBps: number;
-  readonly termQuarters: number;
-}
-
-export interface WireAcceptPlayerLoanOfferCommand {
-  readonly type: "ACCEPT_PLAYER_LOAN_OFFER";
-  readonly transactionId: string;
-  readonly expectedTermsRevision: number;
-}
-
-export interface WireCloseBusinessPurchaseCommand {
-  readonly type: "CLOSE_BUSINESS_PURCHASE";
-  readonly transactionId: string;
 }
 
 export interface WireCancelActiveTransactionCommand {
@@ -128,11 +87,6 @@ export type WirePlayerCommand =
   | WireBeginRoundCommand
   | WirePassSpotlightCommand
   | WireInvestigateOpportunityCommand
-  | WirePursueBusinessCashCommand
-  | WirePursueBusinessWithPlayerLoanCommand
-  | WireSubmitPlayerLoanOfferCommand
-  | WireAcceptPlayerLoanOfferCommand
-  | WireCloseBusinessPurchaseCommand
   | WireCancelActiveTransactionCommand;
 
 /**
@@ -147,11 +101,6 @@ export type WirePlayerCommand =
  * - BEGIN_ROUND
  * - PASS_SPOTLIGHT
  * - INVESTIGATE_OPPORTUNITY
- * - PURSUE_BUSINESS_CASH
- * - PURSUE_BUSINESS_WITH_PLAYER_LOAN
- * - SUBMIT_PLAYER_LOAN_OFFER
- * - ACCEPT_PLAYER_LOAN_OFFER
- * - CLOSE_BUSINESS_PURCHASE
  * - CANCEL_ACTIVE_TRANSACTION
  */
 export function applyPlayerCommand(
@@ -300,197 +249,10 @@ function dispatchPlayerCommand(
           journalEntries: [],
         };
       }
-      if (
-        state.content.cardsByPlayer[actorPlayerId]?.id ===
-        wireCommand.opportunityId
-      )
-        return investigateRecurringOpportunity(
-          state,
-          actorPlayerId,
-          wireCommand.opportunityId,
-        );
-      const res = investigatePrivateBusinessPurchaseOpportunity(
-        state,
-        wireCommand.opportunityId as OpportunityId,
-        actorPlayerId,
-      );
-      if (!res.ok) {
-        return {
-          ok: false,
-          state: res.state,
-          code: res.code,
-          journalEntries: [],
-        };
-      }
-      return {
-        ok: true,
-        state: res.state,
-        journalEntries: [],
-      };
-    }
-
-    case "PURSUE_BUSINESS_CASH": {
-      if (
-        typeof wireCommand.opportunityId !== "string" ||
-        !wireCommand.opportunityId
-      ) {
-        return {
-          ok: false,
-          state,
-          code: "INVALID_ACTION",
-          journalEntries: [],
-        };
-      }
-      const res = pursuePrivateBusinessPurchaseOpportunity(
-        state,
-        wireCommand.opportunityId as OpportunityId,
-        actorPlayerId,
-      );
-      if (!res.ok) {
-        const code =
-          res.code === "TRANSACTION_REJECTED" ? res.transactionCode : res.code;
-        return {
-          ok: false,
-          state: res.state,
-          code,
-          journalEntries: [],
-        };
-      }
-      return {
-        ok: true,
-        state: res.state,
-        journalEntries: [],
-      };
-    }
-
-    case "PURSUE_BUSINESS_WITH_PLAYER_LOAN": {
-      if (
-        typeof wireCommand.opportunityId !== "string" ||
-        !wireCommand.opportunityId ||
-        typeof wireCommand.buyerCashContributionCents !== "number" ||
-        typeof wireCommand.requestedPrincipalCents !== "number"
-      ) {
-        return {
-          ok: false,
-          state,
-          code: "INVALID_ACTION",
-          journalEntries: [],
-        };
-      }
-      const res = pursuePrivateBusinessPurchaseOpportunityWithFinancingRequest(
-        state,
-        wireCommand.opportunityId as OpportunityId,
-        actorPlayerId,
-        {
-          buyerCashContributionCents: wireCommand.buyerCashContributionCents,
-          requestedPrincipalCents: wireCommand.requestedPrincipalCents,
-        },
-      );
-      if (!res.ok) {
-        const code =
-          res.code === "TRANSACTION_REJECTED" ? res.transactionCode : res.code;
-        return {
-          ok: false,
-          state: res.state,
-          code,
-          journalEntries: [],
-        };
-      }
-      return {
-        ok: true,
-        state: res.state,
-        journalEntries: [],
-      };
-    }
-
-    case "SUBMIT_PLAYER_LOAN_OFFER": {
-      if (
-        typeof wireCommand.transactionId !== "string" ||
-        !wireCommand.transactionId ||
-        typeof wireCommand.annualRateBps !== "number" ||
-        typeof wireCommand.termQuarters !== "number"
-      ) {
-        return {
-          ok: false,
-          state,
-          code: "INVALID_ACTION",
-          journalEntries: [],
-        };
-      }
-      const res = submitPlayerLoanFinancingOffer(
-        state,
-        wireCommand.transactionId as TransactionId,
-        actorPlayerId,
-        {
-          annualRateBps: wireCommand.annualRateBps,
-          termQuarters: wireCommand.termQuarters,
-        },
-      );
-      if (!res.ok) {
-        return {
-          ok: false,
-          state: res.state,
-          code: res.code,
-          journalEntries: [],
-        };
-      }
-      return {
-        ok: true,
-        state: res.state,
-        journalEntries: res.journalEntries,
-      };
-    }
-
-    case "ACCEPT_PLAYER_LOAN_OFFER": {
-      if (
-        typeof wireCommand.transactionId !== "string" ||
-        !wireCommand.transactionId ||
-        typeof wireCommand.expectedTermsRevision !== "number"
-      ) {
-        return {
-          ok: false,
-          state,
-          code: "INVALID_ACTION",
-          journalEntries: [],
-        };
-      }
-      const res = acceptPlayerLoanFinancingOffer(
-        state,
-        wireCommand.transactionId as TransactionId,
-        actorPlayerId,
-        wireCommand.expectedTermsRevision,
-      );
-      if (!res.ok) {
-        return {
-          ok: false,
-          state: res.state,
-          code: res.code,
-          journalEntries: [],
-        };
-      }
-      return {
-        ok: true,
-        state: res.state,
-        journalEntries: res.journalEntries,
-      };
-    }
-
-    case "CLOSE_BUSINESS_PURCHASE": {
-      if (
-        typeof wireCommand.transactionId !== "string" ||
-        !wireCommand.transactionId
-      ) {
-        return {
-          ok: false,
-          state,
-          code: "INVALID_ACTION",
-          journalEntries: [],
-        };
-      }
-      return closeCashBusinessPurchaseAndAdvanceSpotlight(
+      return investigateRecurringOpportunity(
         state,
         actorPlayerId,
-        wireCommand.transactionId as TransactionId,
+        wireCommand.opportunityId,
       );
     }
 

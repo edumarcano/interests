@@ -1,3 +1,4 @@
+import { RECURRING_CONTENT_TEMPLATES } from "@interests/rules";
 import { asPlayerId, asTransactionId, type PlayerId } from "@interests/shared";
 import { expect, it } from "vitest";
 import { calculateBusinessEquity } from "../finance/business";
@@ -8,7 +9,7 @@ import {
 } from "../finance/businessExit";
 import { cents } from "../finance/money";
 import { propertyOffers } from "../finance/propertyActions";
-import { createGame, createQ1BusinessDiagnosticGame } from "../game/createGame";
+import { createGame } from "../game/createGame";
 import {
   applyPlayerCommand,
   type WirePlayerCommand,
@@ -21,7 +22,8 @@ import type {
   GameState,
   PropertyAsset,
 } from "../model/gameState";
-import { openCashBusinessPurchaseTransaction } from "../transactions/cashBusinessPurchase";
+import { recurringInvestigationFeeCents } from "../opportunities/recurring";
+import { getRecurringAcquisitionQuotes } from "../opportunities/recurringPurchase";
 import { collectPlayerObjectiveEvidence } from "./evidence";
 import { measurePlayerObjectives } from "./measurements";
 
@@ -309,55 +311,78 @@ it("bounds cheaply negotiated primary ownership without changing the contributed
   );
 });
 
-it("protects the direct whole-business purchase path without changing its actual cash basis", () => {
-  let state = createQ1BusinessDiagnosticGame({
-    gameId: "whole-entry-floor",
-    seed: "whole-entry-floor",
-    playerIds: ids,
+it("protects an ordinary whole-company purchase basis through expansion and exit", () => {
+  let state = turn(setup("whole-entry-floor"));
+  state = {
+    ...state,
+    finance: {
+      ...state.finance,
+      cashByPlayer: {
+        ...state.finance.cashByPlayer,
+        [actor]: cents(100_000_000),
+      },
+    },
+  };
+  const template = RECURRING_CONTENT_TEMPLATES.find(
+    (item) => item.id === "local-service-company",
+  )!;
+  const existing = state.content.cardsByPlayer[actor]!;
+  const card = {
+    ...existing,
+    templateId: template.id,
+    category: template.category,
+    askingPriceCents: cents(template.askingPriceCents),
+    investigationFeeCents: recurringInvestigationFeeCents(
+      template.askingPriceCents,
+    ),
+    facts: template.facts,
+  };
+  state = {
+    ...state,
+    content: {
+      ...state.content,
+      cardsByPlayer: { ...state.content.cardsByPlayer, [actor]: card },
+    },
+  };
+  const quote = getRecurringAcquisitionQuotes(state, actor, card.id).find(
+    (item) => item.route === "cash" && item.canClose,
+  );
+  if (!quote) throw new Error("Missing affordable company quote");
+  state = send(state, actor, {
+    type: "ACQUIRE_RECURRING_OPPORTUNITY",
+    opportunityId: card.id,
+    quoteId: quote.id,
   });
-  for (const id of ids)
-    state = send(state, id, {
-      type: "CHOOSE_OBJECTIVE",
-      objectiveId: state.players[id]!.offeredObjectiveIds[0],
-    });
-  const opportunity = Object.values(state.opportunitiesById)[0]!;
-  state = turn(state, opportunity.targetPlayerId);
-  const asset = state.finance.assetsById[opportunity.assetId] as BusinessAsset;
-  const opened = openCashBusinessPurchaseTransaction(state, {
-    buyerPlayerId: opportunity.targetPlayerId,
-    sellerPlayerId: opportunity.sellerPlayerId,
-    assetId: asset.id,
-    purchasePriceCents: 100,
-  });
-  if (!opened.ok) throw new Error(opened.code);
-  state = send(opened.state, opportunity.targetPlayerId, {
-    type: "CLOSE_BUSINESS_PURCHASE",
-    transactionId: opened.state.activeTransaction!.id,
-  });
-  const basis =
-    state.progress.byPlayer[opportunity.targetPlayerId]!.assetsById[asset.id]!;
-  expect(basis.costCents).toBe(100);
-  expect(basis.objectiveCostFloorCents).toBe(asset.enterpriseValueCents);
-  state = turn(until(state, 3), opportunity.targetPlayerId);
-  const contribution =
-    1_000_000 - (state.finance.assetsById[asset.id] as BusinessAsset).cashCents;
-  state = send(state, opportunity.targetPlayerId, {
+  const assetId = state.content.cardsByPlayer[actor]!.acquiredAssetId!;
+  const basis = state.progress.byPlayer[actor]!.assetsById[assetId]!;
+  expect(basis.costCents).toBe(quote.cashRequiredCents);
+  const floor = basis.objectiveCostFloorCents ?? basis.costCents;
+  state = turn(until(state, 3), actor);
+  const company = state.finance.assetsById[assetId] as BusinessAsset;
+  const contribution = Math.max(0, 1_000_000 - company.cashCents);
+  state = send(state, actor, {
     type: "EXPAND_BUSINESS",
-    assetId: asset.id,
+    assetId,
     investmentCents: 1_000_000,
     ownerContributionCents: contribution,
   });
-  const expanded =
-    state.progress.byPlayer[opportunity.targetPlayerId]!.assetsById[asset.id]!;
+  const expanded = state.progress.byPlayer[actor]!.assetsById[assetId]!;
   expect(expanded.costCents).toBe(basis.costCents + contribution);
-  expect(expanded.objectiveCostFloorCents).toBe(
-    basis.objectiveCostFloorCents! + contribution,
+  expect(expanded.objectiveCostFloorCents ?? expanded.costCents).toBe(
+    floor + contribution,
   );
-  state = matchedExit(until(state, 4), opportunity.targetPlayerId, asset.id);
-  expect(
-    measurePlayerObjectives(state, opportunity.targetPlayerId)
-      .creditedDealGainsCents,
-  ).toBe(0);
+  state = matchedExit(until(state, 4), actor, assetId);
+  const record = state.progress.byPlayer[actor]!.disposalEvidence!.at(-1)!;
+  expect(measurePlayerObjectives(state, actor).creditedDealGainsCents).toBe(
+    Math.max(
+      0,
+      record.proceedsCents -
+        record.saleFeesCents -
+        (record.companyClaimsPaidCents ?? 0) -
+        (record.objectiveAcquisitionBasisFloorCents ??
+          record.acquisitionBasisCents),
+    ),
+  );
 });
 
 it("rejects an unsafe or underreported negotiated entry floor at canonical and measurement boundaries", () => {

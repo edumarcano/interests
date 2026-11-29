@@ -23,18 +23,14 @@ export * from "./game/setup.js";
 export * from "./invariants/assertGameState.js";
 
 export * from "./model/gameState";
-export * from "./opportunities/model";
-export * from "./opportunities/privateBusinessPurchase";
-export * from "./opportunities/q1Fixture";
 export * from "./opportunities/recurring";
 export * from "./opportunities/recurringAcquisition";
-export * from "./opportunities/view";
 export * from "./random/prng";
-export * from "./transactions/cashBusinessPurchase";
+export * from "./transactions/cancelActiveTransaction";
 export * from "./transactions/model";
 export * from "./transactions/reservations";
 
-export const ENGINE_VERSION = "0.0.17";
+export const ENGINE_VERSION = "0.0.18";
 
 export const WORKSPACE_COMPATIBILITY = {
   engine: ENGINE_VERSION,

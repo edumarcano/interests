@@ -1,3 +1,4 @@
+import { RECURRING_CONTENT_TEMPLATES } from "@interests/rules";
 import {
   asAssetId,
   asPlayerId,
@@ -14,6 +15,7 @@ import {
 import { cents } from "../finance/money";
 import { assertGameState } from "../invariants/assertGameState";
 import type { BusinessAsset, GameState } from "../model/gameState";
+import { recurringInvestigationFeeCents } from "../opportunities/recurring";
 import { getCareerOffers } from "./career";
 import { createGame } from "./createGame";
 import { applyPlayerCommand } from "./playerCommand";
@@ -403,30 +405,54 @@ describe("persistent career and labor choices", () => {
   it("evaluates career offer affordability against available (unreserved) cash", () => {
     const { state, actor } = ready("high-income-professional");
     const majorCost = 500_000;
-    const funded: GameState = {
+    const partner = ids.find((id) => id !== actor)!;
+    const template = RECURRING_CONTENT_TEMPLATES.find(
+      (item) => item.id === "local-service-company",
+    )!;
+    const existing = state.content.cardsByPlayer[actor]!;
+    const card = {
+      ...existing,
+      templateId: template.id,
+      category: template.category,
+      askingPriceCents: cents(template.askingPriceCents),
+      investigationFeeCents: recurringInvestigationFeeCents(
+        template.askingPriceCents,
+      ),
+      facts: template.facts,
+    };
+    const liquid: GameState = {
       ...state,
       finance: {
         ...state.finance,
         cashByPlayer: {
           ...state.finance.cashByPlayer,
           [actor]: cents(majorCost),
+          [partner]: cents(majorCost),
         },
       },
-      activeTransaction: {
-        id: asTransactionId("transaction-99"),
-        kind: "cash-business-purchase",
-        buyerPlayerId: actor,
-        sellerPlayerId: ids.find((id) => id !== actor)!,
-        assetId: asAssetId("asset-99"),
-        purchasePriceCents: cents(100_000),
-        createdQuarter: state.currentQuarter,
-        reservation: {
-          playerId: actor,
-          amountCents: cents(100_000),
-          purpose: "purchase-price",
-        },
+      content: {
+        ...state.content,
+        cardsByPlayer: { ...state.content.cardsByPlayer, [actor]: card },
       },
     };
+    const opened = command(liquid, actor, {
+      type: "OPEN_SHARED_RECURRING_ACQUISITION",
+      terms: {
+        opportunityId: card.id,
+        route: "cash",
+        leadCashCents: 100_000,
+        partnerPlayerId: partner,
+        partnerOwnershipPpm: 100_000,
+      },
+    });
+    const tx = opened.activeTransaction;
+    if (tx?.kind !== "shared-recurring-acquisition")
+      throw new Error("Missing shared acquisition");
+    const funded = command(opened, actor, {
+      type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+      transactionId: tx.id,
+      expectedTermsRevision: tx.termsRevision,
+    });
     const majorOffer = getCareerOffers(funded, actor).find(
       (o) => o.transitionCostCents === majorCost,
     )!;

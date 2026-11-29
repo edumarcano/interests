@@ -15,7 +15,7 @@ export function assertRecurringContentState(state: GameState): void {
   if (
     !content ||
     typeof content !== "object" ||
-    !["standard-v1", "q1-business-diagnostic"].includes(content.scenario) ||
+    content.scenario !== "standard-v1" ||
     !isValidRandomState(content.random)
   )
     throw new Error("Invalid recurring content state");
@@ -51,15 +51,6 @@ export function assertRecurringContentState(state: GameState): void {
     )
       throw new Error("Invalid recent content categories");
     const card = content.cardsByPlayer[player];
-    if (content.scenario === "q1-business-diagnostic") {
-      if (
-        card !== null ||
-        content.generatedQuarter !== 0 ||
-        recent.length !== 0
-      )
-        throw new Error("Diagnostic scenario generated ordinary content");
-      continue;
-    }
     if (
       !card ||
       card.targetPlayerId !== player ||
