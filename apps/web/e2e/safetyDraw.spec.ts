@@ -4,7 +4,7 @@ import { startTestServer } from "./support/serverHarness";
 
 test("ordinary four-browser play reaches the real Q32 draw and remains viewable after restart", async ({
   browser,
-}) => {
+}, testInfo) => {
   test.setTimeout(180_000);
   const server = await startTestServer();
   const contexts = await Promise.all(
@@ -95,7 +95,7 @@ test("ordinary four-browser play reaches the real Q32 draw and remains viewable 
     }));
     expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
     await host.screenshot({
-      path: "/tmp/m7-q32-terminal-phone.png",
+      path: testInfo.outputPath("m7-q32-terminal-phone.png"),
       fullPage: true,
     });
     for (const context of contexts.slice(1)) await context.close();

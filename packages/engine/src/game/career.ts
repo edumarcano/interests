@@ -13,6 +13,7 @@ import { type Cents, cents } from "../finance/money";
 import { ownershipPpm } from "../finance/ownership";
 import { postCash } from "../finance/posting";
 import type { BusinessAsset, GameState } from "../model/gameState";
+import { getAvailableCashCents } from "../transactions/reservations";
 import type { ActionErrorCode, ActionResult } from "./actions";
 import { nextDeterministicId } from "./deterministicIds";
 import type { EconomicActionFinalizer } from "./finalization";
@@ -48,7 +49,9 @@ export function getCareerOffers(
   if (capacity === null) return [];
   const labor = state.progress.byPlayer[playerId]!.labor;
   return CAREER_TEMPLATES.filter(
-    (t) => capacity >= t.minimumAnnualCapacityCents,
+    (t) =>
+      capacity >= t.minimumAnnualCapacityCents &&
+      (capacity > 0 || t.transitionCostCents === 0),
   ).flatMap((t) => {
     const quarterly = new FinanceDecimal(
       capacity || CAREER_REENTRY_ANNUAL_CENTS,
@@ -83,13 +86,15 @@ export function getCareerOffers(
         ownershipPosition:
           t.ownershipCostCents > 0 ? { ...EXECUTIVE_COMPANY_TERMS } : null,
         affordable:
-          state.finance.cashByPlayer[playerId]! >= totalCashRequiredCents,
+          getAvailableCashCents(state, playerId) >= totalCashRequiredCents,
         tradeoff:
           t.ownershipCostCents > 0
             ? "Buy $100,000 of a managed company from an external seller and pay the quoted business purchase fee. Investment can lose value; no company cash is created. Replaces your current labor role."
-            : t.transitionCostCents > 0
-              ? "Pay $5,000 in transition costs for the larger raise. Replaces your current labor role."
-              : "Smaller raise without transition costs. Replaces your current labor role.",
+            : capacity === 0
+              ? "Return to employment at $60,000/year without transition costs. Replaces your current labor status."
+              : t.transitionCostCents > 0
+                ? "Pay $5,000 in transition costs for the larger raise. Replaces your current labor role."
+                : "Smaller raise without transition costs. Replaces your current labor role.",
       },
     ];
   });
@@ -248,6 +253,18 @@ export function applyCareerCommand(
         };
       }
     }
+    const preservedExecutiveAssetId =
+      !ownershipPositionAssetId &&
+      previous.labor.kind === "employment" &&
+      previous.labor.ownershipPositionAssetId &&
+      draft.finance.assetsById[previous.labor.ownershipPositionAssetId]
+        ?.kind === "business" &&
+      (draft.finance.assetsById[previous.labor.ownershipPositionAssetId]
+        ?.ownershipByPlayerPpm[playerId] ?? 0) > 0
+        ? previous.labor.ownershipPositionAssetId
+        : undefined;
+    const nextExecutiveAssetId =
+      ownershipPositionAssetId ?? preservedExecutiveAssetId;
     draft = {
       ...draft,
       finance: {
@@ -272,8 +289,8 @@ export function applyCareerCommand(
               ? {
                   kind: "employment",
                   role: offer.role,
-                  ...(ownershipPositionAssetId
-                    ? { ownershipPositionAssetId }
+                  ...(nextExecutiveAssetId
+                    ? { ownershipPositionAssetId: nextExecutiveAssetId }
                     : {}),
                 }
               : { kind: "not-working" },
