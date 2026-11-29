@@ -19,6 +19,7 @@ import {
   draftBusinessAcquisitionBankLoan,
   quoteBusinessAcquisitionBankLoan,
 } from "../finance/businessBankOrigination";
+import { FinanceDecimal } from "../finance/decimal";
 import type { JournalEntry } from "../finance/journal";
 import { originateConfirmedPlayerLoan } from "../finance/loans";
 import { basisPoints, type Cents, cents } from "../finance/money";
@@ -281,6 +282,11 @@ export function getRecurringAcquisitionQuotes(
           verified.quote.annualRateBps === bank.annualRateBps &&
           verified.quote.scheduledQuarterlyPaymentCents === reserve;
       }
+      // A shared lead must leave a positive partner share; lead reserve checks only improve with principal.
+      const underwritten =
+        bank.approved &&
+        fundingStable &&
+        (!shared || (leadCashCents > 0 && leadCashCents < required));
       const quote: RecurringAcquisitionQuote = {
         id: [
           opportunityId,
@@ -310,7 +316,7 @@ export function getRecurringAcquisitionQuotes(
         cashRequiredCents: required,
         canClose,
       };
-      return { quote, approved: bank.approved, maxShareBps: bank.maxShareBps };
+      return { quote, underwritten, maxShareBps: bank.maxShareBps };
     };
     const quotes = [calculate(0, "cash").quote];
     for (const route of terms.kind === "business"
@@ -319,21 +325,25 @@ export function getRecurringAcquisitionQuotes(
       let low = 0;
       let high = Math.min(
         terms.askingPriceCents,
-        roundedRatio(
+        new FinanceDecimal(
           terms.kind === "business"
             ? terms.askingPriceCents
             : terms.facts.marketValueCents,
-          calculate(0, route).maxShareBps,
-        ),
+        )
+          .times(calculate(0, route).maxShareBps)
+          .div(10_000)
+          .floor()
+          .toNumber(),
       );
       const maximum = calculate(high, route);
-      if (high > 0 && maximum.approved) {
+      if (high > 0 && maximum.underwritten) {
         quotes.push(maximum.quote);
         continue;
       }
+      // Credit-grade cliffs can make underwriting non-monotonic; `low` only ever holds a passing principal.
       while (low < high) {
         const mid = low + Math.ceil((high - low) / 2);
-        if (calculate(mid, route).approved) low = mid;
+        if (calculate(mid, route).underwritten) low = mid;
         else high = mid - 1;
       }
       if (low > 0) quotes.push(calculate(low, route).quote);

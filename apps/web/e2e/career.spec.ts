@@ -4,7 +4,7 @@ import { startTestServer } from "./support/serverHarness";
 
 test("ordinary four-client career acceptance persists earned pay and private progress on a phone", async ({
   browser,
-}) => {
+}, testInfo) => {
   test.setTimeout(120_000);
   const server = await startTestServer();
   const contexts = await Promise.all(
@@ -120,7 +120,7 @@ test("ordinary four-client career acceptance persists earned pay and private pro
     }));
     expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
     await host.screenshot({
-      path: "/tmp/m7-objective-progress-phone.png",
+      path: testInfo.outputPath("m7-objective-progress-phone.png"),
       fullPage: true,
     });
     await host.reload();

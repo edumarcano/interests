@@ -229,12 +229,18 @@ export function projectPlayerGameState(
 
   const players: PurePlayerSummary[] = state.playerOrder.map((pId) => {
     const p = state.players[pId];
+    let publicPosition: PurePlayerSummary["publicPosition"];
+    if (state.phase !== "objective-choosing") {
+      try {
+        publicPosition = projectPublicPosition(state, pId);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+      }
+    }
     return {
       playerId: pId,
       hasSelectedObjective: p ? p.selectedObjectiveId !== null : false,
-      ...(state.phase !== "objective-choosing"
-        ? { publicPosition: projectPublicPosition(state, pId) }
-        : {}),
+      ...(publicPosition ? { publicPosition } : {}),
     };
   });
 

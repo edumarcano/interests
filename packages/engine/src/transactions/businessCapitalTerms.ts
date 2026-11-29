@@ -109,19 +109,6 @@ export function planBusinessCapital(
           buyer,
           terms.ownershipPpm,
         );
-        if (
-          terms.ownershipPpm === 1_000_000 &&
-          (asset.operatingArrearsCents > 0 ||
-            (asset.debtPrincipalCents ?? 0) > 0 ||
-            Object.values(state.finance.loansById).some(
-              (loan) =>
-                (loan.kind === "company-loan" ||
-                  loan.kind === "asset-bank-loan") &&
-                loan.borrowerAssetId === asset.id &&
-                (loan.outstandingPrincipalCents || loan.unpaidInterestCents),
-            ))
-        )
-          return null;
         participants.add(seller);
         participants.add(buyer);
         const upfront = businessStakePurchaseTotalCents(terms.priceCents);

@@ -220,6 +220,9 @@ export function assertBusinessCashState(state: GameState): void {
       asset.npcSale && asset.npcSale.quarter > outcome.quarter
         ? asset.npcSale
         : null;
+    // The sale quarter settles from its own flow; any unpaid remainder is not a claim on the sold company.
+    const soldInOutcome =
+      asset.npcSale?.quarter === outcome.quarter ? asset.npcSale : null;
     const work = business.workCompensation;
     const beforeComp =
       business.cashBeforeCompensationCents ?? business.operatingCashCents;
@@ -242,7 +245,10 @@ export function assertBusinessCashState(state: GameState): void {
         work.currentPaidCents > work.currentDueCents ||
         work.arrearsPaidCents > work.arrearsDueCents ||
         work.closingArrearsCents !==
-          work.currentDueCents + work.arrearsDueCents - workPaid ||
+          (soldInOutcome
+            ? 0
+            : work.currentDueCents + work.arrearsDueCents - workPaid) ||
+        (soldInOutcome !== null && work.arrearsDueCents !== 0) ||
         work.closingArrearsCents !==
           asset.workCompensation.arrearsCents +
             (paidAfterOutcome?.workArrearsPaidCents ?? 0) ||
@@ -287,7 +293,16 @@ export function assertBusinessCashState(state: GameState): void {
           (business.managementDueCents ?? 0) ||
       business.operatingPaidCents > business.operatingDueCents ||
       business.closingOperatingArrearsCents !==
-        business.operatingDueCents - business.operatingPaidCents ||
+        (soldInOutcome
+          ? 0
+          : business.operatingDueCents - business.operatingPaidCents) ||
+      (soldInOutcome !== null &&
+        (business.openingOperatingArrearsCents !== 0 ||
+          business.retainedFromSurplusCents !== 0 ||
+          business.openingCashCents !==
+            soldInOutcome.retainedCompanyCashCents ||
+          business.closingCashCents !==
+            soldInOutcome.retainedCompanyCashCents)) ||
       business.closingCashCents !==
         business.openingCashCents +
           Math.max(0, beforeComp) -

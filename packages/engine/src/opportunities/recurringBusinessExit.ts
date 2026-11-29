@@ -238,16 +238,22 @@ export function sellRecurringBusiness(
   };
 }
 
-/** Persist this single authored bid at genesis, after the existing content-stream price draw. */
+/** Persist this single authored bid at genesis from the existing content-stream price and fact draws. */
 export function authorRecurringBusinessBuyer(
   state: GameState,
   player: PlayerId,
   opportunityId: string,
   priceNoiseBps: number,
+  selectionDraw: number,
 ): RecurringBusinessBuyer {
-  const asset = seasonedSoleOwnedBusinesses(state, player)[0];
+  const eligible = seasonedSoleOwnedBusinesses(state, player);
+  const asset = eligible.length
+    ? eligible[selectionDraw % eligible.length]
+    : undefined;
   if (
     !asset ||
+    !Number.isSafeInteger(selectionDraw) ||
+    selectionDraw < 0 ||
     Math.abs(priceNoiseBps) > RECURRING_CONTENT_RULES.askingPriceVariationBps
   )
     throw new Error("No eligible matched business buyer");

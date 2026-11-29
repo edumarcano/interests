@@ -84,15 +84,15 @@ export function applyJointPropertyCommand(
   }
   const tx = state.activeTransaction;
   if (!tx) return reject("NO_ACTIVE_TRANSACTION");
+  if (tx.kind !== "joint-property") return reject("PROPERTY_OWNER_REQUIRED");
+  const asset = state.finance.assetsById[tx.assetId];
+  if (asset?.kind !== "property" || !asset.ownershipByPlayerPpm[actor])
+    return reject("PROPERTY_OWNER_REQUIRED");
   if (tx.id !== command.transactionId) return reject("TRANSACTION_ID_MISMATCH");
-  if (tx.kind !== "joint-property") return reject("INVALID_TRANSACTION_KIND");
   if (command.expectedTermsRevision !== tx.termsRevision)
     return reject("STALE_TERMS_REVISION");
   if (!jointPropertyRightsMatch(state, tx))
     return reject("PROPERTY_QUOTE_CHANGED");
-  const asset = state.finance.assetsById[tx.assetId];
-  if (asset?.kind !== "property" || !asset.ownershipByPlayerPpm[actor])
-    return reject("PROPERTY_OWNER_REQUIRED");
   if (command.type === "CANCEL_JOINT_PROPERTY") {
     if (actor !== tx.initiatorPlayerId) return reject("NOT_ACTIVE_SPOTLIGHT");
     return cancelActiveTransactionAndAdvanceSpotlight(state, actor, tx.id);

@@ -1,4 +1,5 @@
-import { asPlayerId, type PlayerId } from "@interests/shared";
+import { RECURRING_CONTENT_TEMPLATES } from "@interests/rules";
+import { type AssetId, asPlayerId, type PlayerId } from "@interests/shared";
 import { describe, expect, it } from "vitest";
 import { cents } from "../finance/money";
 import { createGame } from "../game/createGame";
@@ -10,6 +11,8 @@ import { projectPlayerGameState } from "../game/playerView";
 import { getActiveSpotlightPlayerId } from "../game/round";
 import { assertGameState } from "../invariants/assertGameState";
 import type { GameState } from "../model/gameState";
+import { recurringInvestigationFeeCents } from "../opportunities/recurring";
+import { getRecurringAcquisitionQuotes } from "../opportunities/recurringPurchase";
 import { getReservedCashCents } from "./reservations";
 
 const players = ["one", "two", "three", "four"].map(asPlayerId);
@@ -60,6 +63,62 @@ function binding(state: GameState) {
   if (tx?.kind !== "business-capital")
     throw new Error("Expected capital proposal");
   return { transactionId: tx.id, expectedTermsRevision: tx.termsRevision };
+}
+
+function advanceTo(initial: GameState, player: PlayerId, quarter: number) {
+  let current = initial;
+  while (
+    current.currentQuarter !== quarter ||
+    getActiveSpotlightPlayerId(current) !== player
+  ) {
+    if (current.currentQuarter > quarter) throw new Error("Missed spotlight");
+    const active = getActiveSpotlightPlayerId(current);
+    current = active
+      ? send(current, active, { type: "PASS_SPOTLIGHT" }).state
+      : send(current, players[0]!, { type: "BEGIN_ROUND" }).state;
+  }
+  return current;
+}
+
+function sellStake(
+  state: GameState,
+  assetId: AssetId,
+  seller: PlayerId,
+  buyer: PlayerId,
+  ownershipPpm: number,
+) {
+  let current = send(state, seller, {
+    type: "OPEN_BUSINESS_CAPITAL",
+    assetId,
+    terms: {
+      kind: "secondary-stake-sale",
+      sellerPlayerId: seller,
+      buyerPlayerId: buyer,
+      ownershipPpm,
+      priceCents: 100_000,
+    },
+  }).state;
+  const terms = binding(current);
+  for (const participant of [seller, buyer])
+    current = send(current, participant, {
+      type: "CONFIRM_BUSINESS_CAPITAL",
+      ...terms,
+    }).state;
+  const closed = send(current, seller, {
+    type: "CLOSE_BUSINESS_CAPITAL",
+    ...terms,
+  }).state;
+  assertGameState(closed);
+  return closed;
+}
+
+function liveAssetDebt(state: GameState, assetId: AssetId) {
+  return Object.values(state.finance.loansById).filter(
+    (loan) =>
+      (loan.kind === "company-loan" || loan.kind === "asset-bank-loan") &&
+      loan.borrowerAssetId === assetId &&
+      loan.outstandingPrincipalCents > 0,
+  );
 }
 
 describe("business capital lifecycle", () => {
@@ -751,6 +810,205 @@ describe("business capital lifecycle", () => {
   });
 });
 
+function bankFinancedCompany() {
+  const { state: opening, owner, buyer } = start();
+  const template = RECURRING_CONTENT_TEMPLATES.find(
+    (item) => item.id === "local-service-company",
+  )!;
+  const card = {
+    id: opening.content.cardsByPlayer[owner]!.id,
+    targetPlayerId: owner,
+    createdQuarter: opening.currentQuarter,
+    status: "available" as const,
+    investigated: false,
+    templateId: template.id,
+    category: template.category,
+    askingPriceCents: cents(template.askingPriceCents),
+    investigationFeeCents: recurringInvestigationFeeCents(
+      template.askingPriceCents,
+    ),
+    facts: template.facts,
+  };
+  // Synthetic liquidity so the owner can close the authored bank-financed purchase.
+  const state: GameState = {
+    ...opening,
+    finance: {
+      ...opening.finance,
+      cashByPlayer: {
+        ...opening.finance.cashByPlayer,
+        [owner]: cents(100_000_000),
+      },
+    },
+    content: {
+      ...opening.content,
+      cardsByPlayer: { ...opening.content.cardsByPlayer, [owner]: card },
+    },
+  };
+  assertGameState(state);
+  const quote = getRecurringAcquisitionQuotes(state, owner, card.id).find(
+    (item) => item.route === "bank-fixed" && item.canClose,
+  );
+  if (!quote) throw new Error("Expected a closable bank-financed purchase");
+  const bought = send(state, owner, {
+    type: "ACQUIRE_RECURRING_OPPORTUNITY",
+    opportunityId: card.id,
+    quoteId: quote.id,
+  }).state;
+  const assetId = bought.content.cardsByPlayer[owner]!.acquiredAssetId!;
+  return { state: bought, owner, buyer, assetId };
+}
+
+describe("encumbered whole-company transfers", () => {
+  it.each([
+    ["one 100% sale", [1_000_000]],
+    ["two 50% sales", [500_000, 500_000]],
+  ] as const)(
+    "moves a resigned owner's company-loan business to one buyer through %s",
+    (_label, steps) => {
+      const { state, owner, asset, buyer } = start();
+      const whole = {
+        type: "OPEN_BUSINESS_CAPITAL",
+        assetId: asset.id,
+        terms: {
+          kind: "secondary-stake-sale",
+          sellerPlayerId: owner,
+          buyerPlayerId: buyer,
+          ownershipPpm: 1_000_000,
+          priceCents: 100_000,
+        },
+      } as const;
+      expect(applyPlayerCommand(state, owner, whole)).toMatchObject({
+        ok: false,
+        code: "INVALID_CAPITAL_CONSIDERATION",
+      });
+      const debt = liveAssetDebt(state, asset.id);
+      expect(debt.map((loan) => loan.kind)).toEqual(["company-loan"]);
+      let current = send(state, owner, { type: "RESIGN_LABOR" }).state;
+      let quarter = 2;
+      for (const ownershipPpm of steps) {
+        current = advanceTo(current, owner, quarter++);
+        current = sellStake(current, asset.id, owner, buyer, ownershipPpm);
+      }
+      expect(
+        current.finance.assetsById[asset.id]?.ownershipByPlayerPpm,
+      ).toEqual({ [buyer]: 1_000_000 });
+      expect(liveAssetDebt(current, asset.id).map((loan) => loan.id)).toEqual(
+        debt.map((loan) => loan.id),
+      );
+      expect(
+        current.progress.byPlayer[owner]?.assetsById[asset.id],
+      ).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["one 100% sale", [1_000_000]],
+    ["two 50% sales", [500_000, 500_000]],
+  ] as const)(
+    "moves an asset-bank-loan business to one buyer through %s",
+    (_label, steps) => {
+      const { state, owner, buyer, assetId } = bankFinancedCompany();
+      const debt = liveAssetDebt(state, assetId);
+      expect(debt.map((loan) => loan.kind)).toEqual(["asset-bank-loan"]);
+      let current = state;
+      let quarter = 2;
+      for (const ownershipPpm of steps) {
+        current = advanceTo(current, owner, quarter++);
+        current = sellStake(current, assetId, owner, buyer, ownershipPpm);
+      }
+      expect(current.finance.assetsById[assetId]?.ownershipByPlayerPpm).toEqual(
+        { [buyer]: 1_000_000 },
+      );
+      expect(liveAssetDebt(current, assetId).map((loan) => loan.id)).toEqual(
+        debt.map((loan) => loan.id),
+      );
+    },
+  );
+
+  it("auctions a resigned owner's whole encumbered company", () => {
+    const { state, owner, asset, buyer, second, rival } = start();
+    const listing = {
+      type: "OPEN_BUSINESS_AUCTION",
+      assetId: asset.id,
+      ownershipPpm: 1_000_000,
+      minimumBidCents: 100_000,
+    } as const;
+    expect(applyPlayerCommand(state, owner, listing)).toMatchObject({
+      ok: false,
+    });
+    const retired = advanceTo(
+      send(state, owner, { type: "RESIGN_LABOR" }).state,
+      owner,
+      2,
+    );
+    const opened = send(retired, owner, listing).state;
+    const tx = opened.activeTransaction;
+    if (tx?.kind !== "business-auction") throw new Error("Expected auction");
+    let current = send(opened, buyer, {
+      type: "RESPOND_BUSINESS_AUCTION",
+      transactionId: tx.id,
+      bidCents: 100_000,
+    }).state;
+    for (const bidder of [second, rival])
+      current = send(current, bidder, {
+        type: "RESPOND_BUSINESS_AUCTION",
+        transactionId: tx.id,
+        bidCents: null,
+      }).state;
+    assertGameState(current);
+    expect(current.activeTransaction).toBeNull();
+    expect(current.finance.assetsById[asset.id]?.ownershipByPlayerPpm).toEqual({
+      [buyer]: 1_000_000,
+    });
+    expect(liveAssetDebt(current, asset.id)).toHaveLength(1);
+  });
+});
+
+describe("active transaction probing", () => {
+  it("gives an unrelated player one rejection per command family regardless of transaction ID, kind or revision", () => {
+    const { state, owner, asset, buyer, rival } = start();
+    const capital = send(state, owner, {
+      type: "OPEN_BUSINESS_CAPITAL",
+      assetId: asset.id,
+      terms: {
+        kind: "secondary-stake-sale",
+        sellerPlayerId: owner,
+        buyerPlayerId: buyer,
+        ownershipPpm: 250_000,
+        priceCents: 1_000_000,
+      },
+    }).state;
+    const auction = send(state, owner, {
+      type: "OPEN_BUSINESS_AUCTION",
+      assetId: asset.id,
+      ownershipPpm: 250_000,
+      minimumBidCents: 100_000,
+    }).state;
+    const live = binding(capital);
+    const probes: readonly [GameState, string, number][] = [
+      [capital, live.transactionId, live.expectedTermsRevision],
+      [capital, `${live.transactionId}0`, live.expectedTermsRevision],
+      [capital, live.transactionId, live.expectedTermsRevision + 1],
+      [auction, auction.activeTransaction!.id, 1],
+    ];
+    for (const [type, code] of [
+      ["CONFIRM_BUSINESS_CAPITAL", "CAPITAL_PARTICIPANT_REQUIRED"],
+      ["CONFIRM_JOINT_PROPERTY", "PROPERTY_OWNER_REQUIRED"],
+      ["CONFIRM_PROPERTY_ACQUISITION", "PROPERTY_OWNER_REQUIRED"],
+      ["CONFIRM_SHARED_RECURRING_ACQUISITION", "PROPERTY_OWNER_REQUIRED"],
+    ] as const)
+      for (const [input, transactionId, expectedTermsRevision] of probes)
+        expect(
+          applyPlayerCommand(input, rival, {
+            type,
+            transactionId,
+            expectedTermsRevision,
+          } as WirePlayerCommand),
+          `${type} ${transactionId}@${expectedTermsRevision}`,
+        ).toEqual({ ok: false, state: input, code, journalEntries: [] });
+  });
+});
+
 describe("sealed stake auction", () => {
   it("keeps rival bids sealed, waits for three responses and closes an exact tie at the first bid", () => {
     const { state, owner, asset, buyer, second, rival } = start();
@@ -813,6 +1071,40 @@ describe("sealed stake auction", () => {
         .filter((entry) => entry.relatedTransactionId === tx.id)
         .map((entry) => entry.amountCents),
     ).toEqual([120_000, 2_400, 3_600]);
+  });
+
+  it("books the winning bid's net realized gain against the disposed basis", () => {
+    const { state, owner, asset, buyer, second, rival } = start();
+    const opened = send(state, owner, {
+      type: "OPEN_BUSINESS_AUCTION",
+      assetId: asset.id,
+      ownershipPpm: 250_000,
+      minimumBidCents: 100_000,
+    }).state;
+    const tx = opened.activeTransaction;
+    if (tx?.kind !== "business-auction")
+      throw new Error("Expected sealed auction");
+    let current = opened;
+    for (const [bidder, bidCents] of [
+      [buyer, 120_000],
+      [second, null],
+      [rival, null],
+    ] as const)
+      current = send(current, bidder, {
+        type: "RESPOND_BUSINESS_AUCTION",
+        transactionId: tx.id,
+        bidCents,
+      }).state;
+    expect(current.activeTransaction).toBeNull();
+    const before = state.progress.byPlayer[owner]!;
+    const after = current.progress.byPlayer[owner]!;
+    const removedCost =
+      before.assetsById[asset.id]!.costCents -
+      after.assetsById[asset.id]!.costCents;
+    expect(removedCost).toBeGreaterThan(0);
+    expect(after.realizedGainsCents - before.realizedGainsCents).toBe(
+      120_000 - 3_600 - removedCost,
+    );
   });
 
   it("rejects a bid without fee cash and lets only the listing owner cancel and release the reserves", () => {

@@ -74,14 +74,14 @@ export function applyPropertyAcquisitionCommand(
     }
     const tx = state.activeTransaction;
     if (!tx) return reject("NO_ACTIVE_TRANSACTION");
-    if (tx.id !== command.transactionId)
-      return reject("TRANSACTION_ID_MISMATCH");
     if (tx.kind !== "property-acquisition")
-      return reject("INVALID_TRANSACTION_KIND");
-    if (tx.termsRevision !== command.expectedTermsRevision)
-      return reject("STALE_TERMS_REVISION");
+      return reject("PROPERTY_OWNER_REQUIRED");
     const buyer = tx.terms.buyers.find((party) => party.playerId === actor);
     if (!buyer) return reject("PROPERTY_OWNER_REQUIRED");
+    if (tx.id !== command.transactionId)
+      return reject("TRANSACTION_ID_MISMATCH");
+    if (tx.termsRevision !== command.expectedTermsRevision)
+      return reject("STALE_TERMS_REVISION");
     if (command.type === "CANCEL_PROPERTY_ACQUISITION") {
       if (actor !== tx.leadPlayerId) return reject("NOT_ACTIVE_SPOTLIGHT");
       return cancelActiveTransactionAndAdvanceSpotlight(state, actor, tx.id);

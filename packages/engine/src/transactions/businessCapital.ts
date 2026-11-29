@@ -101,11 +101,22 @@ export function applyBusinessCapitalCommand(
   }
   const tx = state.activeTransaction;
   if (!tx) return reject("NO_ACTIVE_TRANSACTION");
-  if (tx.id !== command.transactionId) return reject("TRANSACTION_ID_MISMATCH");
-  if (tx.kind !== "business-capital") return reject("INVALID_TRANSACTION_KIND");
+  if (tx.kind !== "business-capital")
+    return reject("CAPITAL_PARTICIPANT_REQUIRED");
   const asset = state.finance.assetsById[tx.assetId];
+  const plan =
+    asset?.kind === "business" ? planBusinessCapital(state, asset, tx) : null;
+  if (
+    actor !== tx.initiatorPlayerId &&
+    !plan?.participants.includes(actor) &&
+    !equityRequests(tx).some((_, slot) =>
+      canOfferBusinessEquity(tx, actor, slot),
+    ) &&
+    !loanRequests(tx).some((_, slot) => canOfferBusinessLoan(tx, actor, slot))
+  )
+    return reject("CAPITAL_PARTICIPANT_REQUIRED");
+  if (tx.id !== command.transactionId) return reject("TRANSACTION_ID_MISMATCH");
   if (asset?.kind !== "business") return reject("UNKNOWN_ASSET");
-  const plan = planBusinessCapital(state, asset, tx);
   if (!plan) return reject("INVALID_CAPITAL_CONSIDERATION");
   if (command.expectedTermsRevision !== tx.termsRevision)
     return reject("STALE_TERMS_REVISION");
