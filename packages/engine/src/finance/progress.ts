@@ -4,6 +4,7 @@ import {
 } from "@interests/rules";
 import type { AssetId, PlayerId, TransactionId } from "@interests/shared";
 import type {
+  LaborRole,
   PlayerProgress,
   ProgressState,
   QuarterObservation,
@@ -28,6 +29,19 @@ import { beneficialBorrowerId, isLenderLoan } from "./loanParties";
 import { type Cents, cents } from "./money";
 import type { SettlementOutcome } from "./obligations";
 import { allocateProportionalCents, type OwnershipPpm } from "./ownership";
+
+/** Disposing of the whole linked stake ends the ownership link, never the executive role. */
+export function releaseDisposedExecutivePosition(
+  labor: LaborRole,
+  assetId: AssetId,
+  retainedOwnershipPpm: number,
+): LaborRole {
+  return labor.kind === "employment" &&
+    labor.ownershipPositionAssetId === assetId &&
+    retainedOwnershipPpm <= 0
+    ? { kind: "employment", role: labor.role }
+    : labor;
+}
 
 /** Record value received through another owner's capital without changing actual paid cost. */
 export function recordPartnerPropertyCapital(
@@ -470,6 +484,11 @@ export function recordBusinessPurchaseBasis(
       [seller]: {
         ...sellerProgress,
         assetsById: sellerBasis,
+        labor: releaseDisposedExecutivePosition(
+          sellerProgress.labor,
+          asset.id,
+          asset.ownershipByPlayerPpm[seller] ?? 0,
+        ),
         realizedGainsCents,
         ...(close
           ? {

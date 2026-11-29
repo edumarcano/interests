@@ -16,6 +16,7 @@ import {
   type PublicMarketTradePreview,
   type RecurringAcquisitionQuote,
   type RoomMemberId,
+  SOCKET_ERROR_CODES,
 } from "@interests/shared";
 import type { Socket } from "socket.io";
 import type { LobbyRepository } from "../lobby/types.js";
@@ -668,12 +669,38 @@ export class MatchService {
         }
       }
 
-      // 10. Pure engine transition
-      const actionResult = applyPlayerCommand(
-        currentState,
-        actorPlayerId,
-        validEnvelope.command,
-      );
+      // 10. Pure engine transition. An unexpected throw is an engine fault, not a
+      // gameplay rejection: record no receipt so a retry re-executes after repair.
+      let actionResult: ReturnType<typeof applyPlayerCommand>;
+      try {
+        actionResult = applyPlayerCommand(
+          currentState,
+          actorPlayerId,
+          validEnvelope.command,
+        );
+      } catch (error) {
+        console.error("Engine command transition fault", {
+          roomCode,
+          matchId: currentMatch.match.id,
+          actorPlayerId,
+          commandId: validEnvelope.commandId,
+          commandType: validEnvelope.command.type,
+          revision: currentMatch.match.revision,
+          error:
+            error instanceof Error
+              ? { name: error.name, message: error.message, stack: error.stack }
+              : { message: String(error) },
+        });
+        return {
+          ok: false,
+          commandId: validEnvelope.commandId,
+          error: {
+            code: SOCKET_ERROR_CODES.INTERNAL_ERROR,
+            message: "An internal error occurred while executing command",
+          },
+          revision: currentMatch.match.revision,
+        };
+      }
 
       if (!actionResult.ok) {
         this.matchRepository.recordRejectedReceipt({

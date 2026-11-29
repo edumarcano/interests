@@ -815,6 +815,40 @@ describe("sealed stake auction", () => {
     ).toEqual([120_000, 2_400, 3_600]);
   });
 
+  it("books the winning bid's net realized gain against the disposed basis", () => {
+    const { state, owner, asset, buyer, second, rival } = start();
+    const opened = send(state, owner, {
+      type: "OPEN_BUSINESS_AUCTION",
+      assetId: asset.id,
+      ownershipPpm: 250_000,
+      minimumBidCents: 100_000,
+    }).state;
+    const tx = opened.activeTransaction;
+    if (tx?.kind !== "business-auction")
+      throw new Error("Expected sealed auction");
+    let current = opened;
+    for (const [bidder, bidCents] of [
+      [buyer, 120_000],
+      [second, null],
+      [rival, null],
+    ] as const)
+      current = send(current, bidder, {
+        type: "RESPOND_BUSINESS_AUCTION",
+        transactionId: tx.id,
+        bidCents,
+      }).state;
+    expect(current.activeTransaction).toBeNull();
+    const before = state.progress.byPlayer[owner]!;
+    const after = current.progress.byPlayer[owner]!;
+    const removedCost =
+      before.assetsById[asset.id]!.costCents -
+      after.assetsById[asset.id]!.costCents;
+    expect(removedCost).toBeGreaterThan(0);
+    expect(after.realizedGainsCents - before.realizedGainsCents).toBe(
+      120_000 - 3_600 - removedCost,
+    );
+  });
+
   it("rejects a bid without fee cash and lets only the listing owner cancel and release the reserves", () => {
     const { state, owner, asset, buyer, second } = start();
     const opened = send(state, owner, {

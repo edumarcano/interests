@@ -18,6 +18,7 @@ import type { JournalEntry } from "./journal";
 import { addCents, type Cents, cents, isNonNegativeCents } from "./money";
 import { ownershipPpm, TOTAL_OWNERSHIP_PPM } from "./ownership";
 import { type CashPostingRequest, postCash } from "./posting";
+import { releaseDisposedExecutivePosition } from "./progress";
 import {
   addStakeAcquisitionSlice,
   allocateStakeSliceCents,
@@ -253,6 +254,18 @@ function salePosting(
       [sellerPlayerId]: {
         ...seller,
         assetsById: soldAssets,
+        labor: releaseDisposedExecutivePosition(
+          seller.labor,
+          asset.id,
+          owners[sellerPlayerId] ?? 0,
+        ),
+        realizedGainsCents: cents(
+          new FinanceDecimal(seller.realizedGainsCents)
+            .plus(priceCents)
+            .minus(sellerFee)
+            .minus(disposal.removedCostCents)
+            .toNumber(),
+        ),
         disposalEvidence: [
           ...(seller.disposalEvidence ?? []),
           ...transfers.map((transfer) => transfer.record),

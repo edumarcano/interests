@@ -387,6 +387,77 @@ describe("trusted matched NPC whole-business exit", () => {
       ],
     ).toBeUndefined();
   });
+  it.each([
+    ["profitable", { profit: 4_000_000, cash: 500_000 }],
+    ["loss-making", { profit: -12_000_000, cash: 2_000_000 }],
+  ] as const)(
+    "settles a %s sale quarter only from its own operating cash flow, leaving the buyer's retained cash and no orphaned claims",
+    (_, options) => {
+      const { state, id } = fixture(options),
+        terms = match(state, id),
+        expected = quote(state, terms);
+      const drafted = draftMatchedBusinessExit(
+        state,
+        seller,
+        transaction,
+        terms,
+        expected,
+      );
+      if (!drafted.ok) throw new Error(drafted.code);
+      const atSale = drafted.state.finance.assetsById[id] as BusinessAsset;
+      expect(atSale.operatingModel).toBeDefined();
+      const result = closeMatchedBusinessExitAndAdvanceSpotlight(
+        state,
+        seller,
+        transaction,
+        terms,
+        expected,
+      );
+      expect(result.ok, result.ok ? "" : result.code).toBe(true);
+      if (!result.ok) return;
+      assertGameState(result.state);
+      expect(result.state.lastSettledQuarter).toBe(1);
+      const sold = result.state.finance.assetsById[id] as BusinessAsset;
+      expect(sold.cashCents).toBe(options.cash);
+      expect(sold.cashCents).toBe(sold.npcSale!.retainedCompanyCashCents);
+      expect(sold.operatingArrearsCents).toBe(0);
+      expect(sold.workCompensation?.arrearsCents).toBe(0);
+      expect(sold.enterpriseValueCents).toBe(atSale.enterpriseValueCents);
+      expect(sold.operatingModel).toEqual(atSale.operatingModel);
+      const business = result.state.finance.lastSettlement!.businesses.find(
+        (row) => row.assetId === id,
+      )!;
+      const work = business.workCompensation!;
+      const distributed = Object.values(business.distributionsByPlayer).reduce(
+        (sum, amount) => sum + amount,
+        0,
+      );
+      expect(business.retainedFromSurplusCents).toBe(0);
+      expect(business.closingCashCents).toBe(options.cash);
+      expect(business.closingOperatingArrearsCents).toBe(0);
+      expect(work.closingArrearsCents).toBe(0);
+      expect(
+        business.operatingPaidCents +
+          work.currentPaidCents +
+          work.arrearsPaidCents +
+          (business.companyDebtPaidCents ?? 0) +
+          distributed,
+      ).toBe(Math.max(0, business.cashBeforeCompensationCents!));
+      if (options.profit > 0) {
+        expect(work.currentPaidCents).toBe(work.currentDueCents);
+        expect(distributed).toBe(business.operatingCashCents);
+      } else {
+        expect(work.currentPaidCents).toBeLessThan(work.currentDueCents);
+        expect(distributed).toBe(0);
+      }
+      const observation =
+        result.state.progress.byPlayer[seller]!.quarters.at(-1)!;
+      expect(observation.recurringWorkIncomeCents).toBe(work.currentPaidCents);
+      expect(observation.sourcesById[`asset:${id}`]).toMatchObject({
+        recurringReceivedCents: distributed,
+      });
+    },
+  );
   it("settles old claims after a distressed quarter without rewriting that historical settlement", () => {
     let { state, id } = fixture({ profit: -12_000_000, cash: 0 });
     state = accepted(state, seller, { type: "PASS_SPOTLIGHT" });

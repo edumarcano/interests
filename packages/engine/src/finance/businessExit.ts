@@ -20,6 +20,7 @@ import type { JournalEntry } from "./journal";
 import { type Cents, cents, isNonNegativeCents } from "./money";
 import { allocateProportionalCents } from "./ownership";
 import { type CashPostingRequest, postCash } from "./posting";
+import { releaseDisposedExecutivePosition } from "./progress";
 import { allocateStakeSliceCents, disposeStakeBasis } from "./stakeBasis";
 
 /** Trusted matching output, later supplied by a persisted recurring opportunity. Never wire terms. */
@@ -425,7 +426,7 @@ export function draftMatchedBusinessExit(
           progress.labor.kind === "owner-work" &&
           progress.labor.assetId === asset.id
             ? { kind: "not-working" }
-            : progress.labor,
+            : releaseDisposedExecutivePosition(progress.labor, asset.id, 0),
       };
     }
     const postedAsset = draft.finance.assetsById[asset.id] as BusinessAsset;

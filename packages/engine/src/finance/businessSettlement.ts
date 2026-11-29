@@ -14,7 +14,7 @@ import {
 import { allocateWeightedCents } from "./allocation";
 import { calculateBusinessEquity } from "./business";
 import { FinanceDecimal } from "./decimal";
-import { type Cents, cents } from "./money";
+import { addCents, type Cents, cents } from "./money";
 import {
   applyLoanPaymentAllocation,
   calculateLoanObligation,
@@ -78,23 +78,89 @@ export function captureBusinessBasis(
   return result;
 }
 
+interface BusinessSettlementPlan {
+  readonly postings: readonly CashPostingRequest[];
+  readonly outcome: BusinessSettlementOutcome;
+  readonly loansById: Record<LoanId, Loan>;
+  readonly loanPayments: readonly LoanPaymentOutcome[];
+}
+
 export function planBusinessSettlement(
   asset: BusinessAsset,
   basis: BusinessQuarterBasis,
   quarter: number,
   loansById: FinanceState["loansById"] = {},
-): {
-  readonly postings: readonly CashPostingRequest[];
-  readonly outcome: BusinessSettlementOutcome;
-  readonly loansById: Record<LoanId, Loan>;
-  readonly loanPayments: readonly LoanPaymentOutcome[];
-} | null {
+): BusinessSettlementPlan | null {
   const policy = BUSINESS_CASH_POLICIES[basis.cashPolicyId];
   if (quarter < policy.firstOperatingQuarter) return null;
   if ((asset.debtPrincipalCents ?? 0) !== 0)
     throw new Error("Productive company debt requires an approved schedule");
+  if (asset.npcSale?.quarter === quarter)
+    return planSoldCompany(asset, basis, quarter, loansById);
+  return planOwnedCompany(
+    asset,
+    basis,
+    quarter,
+    loansById,
+    policy.retentionBps,
+  );
+}
+
+/**
+ * The seller keeps the sale quarter's earned entitlements, but the retained
+ * company cash already belongs to the buyer and the sold company carries no
+ * claims: settle only this quarter's own flow, retain nothing and record no
+ * unpaid remainder.
+ */
+function planSoldCompany(
+  asset: BusinessAsset,
+  basis: BusinessQuarterBasis,
+  quarter: number,
+  loansById: FinanceState["loansById"],
+): BusinessSettlementPlan {
+  const flowOnly: BusinessAsset = {
+    ...asset,
+    cashCents: cents(0),
+    operatingArrearsCents: cents(0),
+    ...(asset.workCompensation
+      ? {
+          workCompensation: {
+            ...asset.workCompensation,
+            arrearsCents: cents(0),
+          },
+        }
+      : {}),
+  };
+  const plan = planOwnedCompany(flowOnly, basis, quarter, loansById, 0);
+  const { outcome } = plan;
+  return {
+    ...plan,
+    outcome: {
+      ...outcome,
+      openingCashCents: asset.cashCents,
+      closingCashCents: addCents(asset.cashCents, outcome.closingCashCents),
+      closingOperatingArrearsCents: cents(0),
+      ...(outcome.workCompensation
+        ? {
+            workCompensation: {
+              ...outcome.workCompensation,
+              closingArrearsCents: cents(0),
+            },
+          }
+        : {}),
+    },
+  };
+}
+
+function planOwnedCompany(
+  asset: BusinessAsset,
+  basis: BusinessQuarterBasis,
+  quarter: number,
+  loansById: FinanceState["loansById"],
+  retentionBps: number,
+): BusinessSettlementPlan {
   if (asset.cashPolicyId === "starting-company-v1")
-    return planStartingCompany(asset, basis, quarter, loansById);
+    return planStartingCompany(asset, basis, quarter, loansById, retentionBps);
   const operatingCashCents = cents(
     new FinanceDecimal(basis.annualOperatingProfitCents)
       .div(4)
@@ -132,7 +198,7 @@ export function planBusinessSettlement(
         );
   const retainedFromSurplusCents = cents(
     new FinanceDecimal(surplus)
-      .times(policy.retentionBps)
+      .times(retentionBps)
       .div(10_000)
       .round()
       .toNumber(),
@@ -219,6 +285,7 @@ function planStartingCompany(
   basis: BusinessQuarterBasis,
   quarter: number,
   loans: FinanceState["loansById"],
+  retentionBps: number,
 ) {
   const contract = basis.workCompensation;
   const work = asset.workCompensation;
@@ -347,7 +414,7 @@ function planStartingCompany(
       );
   const retainedFromSurplusCents = cents(
     new FinanceDecimal(surplus)
-      .times(BUSINESS_CASH_POLICIES["starting-company-v1"].retentionBps)
+      .times(retentionBps)
       .div(10000)
       .round()
       .toNumber(),

@@ -135,7 +135,8 @@ export function recordBusinessOperatingObservations(
   const recorded = { ...assets };
   for (const outcome of businesses) {
     const asset = recorded[outcome.assetId];
-    if (asset?.kind !== "business" || !asset.operatingModel) continue;
+    if (asset?.kind !== "business" || !asset.operatingModel || asset.npcSale)
+      continue;
     const model = asset.operatingModel;
     if (quarter < (model.firstOperatingQuarter ?? 1)) continue;
     const quarters = [
