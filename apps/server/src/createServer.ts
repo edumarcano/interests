@@ -148,7 +148,6 @@ export function createServer(options: CreateServerOptions = {}): GameServer {
           options.matchRepository,
           options.repository,
           coordinator,
-          config.setupScenario,
           options.matchSeedSource,
         )
       : undefined);

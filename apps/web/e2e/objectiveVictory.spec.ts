@@ -70,9 +70,6 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
       "player-3",
       "player-4",
     ]);
-    expect(opening.every((match) => match.self.opportunity === null)).toBe(
-      true,
-    );
     await host
       .getByLabel("Focus for future opportunities")
       .selectOption("business");
@@ -255,7 +252,6 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
       result,
       lastSettledQuarter: 15,
       revision: terminal[0]!.revision,
-      initialization: { setupScenario: "standard-v1", seed },
       receipts: [{ outcome: "ACCEPTED", revision: terminal[0]!.revision }],
     });
     expect(stored.events.map((event: { kind: string }) => event.kind)).toEqual([

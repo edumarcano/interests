@@ -3,7 +3,7 @@ import { asPlayerId } from "@interests/shared";
 import { describe, expect, it } from "vitest";
 import { cents } from "../finance/money";
 import { applyQuarterSettlement } from "../finance/settlement";
-import { createGame, createQ1BusinessDiagnosticGame } from "../game/createGame";
+import { createGame } from "../game/createGame";
 import { applyPlayerCommand } from "../game/playerCommand";
 import { projectPlayerGameState } from "../game/playerView";
 import { assertGameState } from "../invariants/assertGameState";
@@ -92,30 +92,6 @@ describe("ordinary objective-neutral recurring generation", () => {
     expect(state.counters.journal).toBe(0);
     expect(generateRecurringContent(state)).toBe(state);
     expect(game()).toEqual(state);
-  });
-  it("retains the original free-company scenario only under its explicit diagnostic name", () => {
-    const input = {
-      gameId: "diagnostic",
-      seed: "diagnostic",
-      playerIds: players,
-    };
-    const state = createQ1BusinessDiagnosticGame(input);
-    expect(state.content.scenario).toBe("q1-business-diagnostic");
-    expect(Object.values(state.content.cardsByPlayer)).toEqual([
-      null,
-      null,
-      null,
-      null,
-    ]);
-    expect(Object.values(state.opportunitiesById)).toHaveLength(1);
-    expect(
-      Object.values(state.finance.assetsById).some(
-        (asset) =>
-          asset.kind === "business" &&
-          asset.cashPolicyId === "retained-profit-v1",
-      ),
-    ).toBe(true);
-    expect(state.random).toEqual(createGame(input).random);
   });
   it("does not read objectives for candidate weighting or seeded selection", () => {
     const initial = ready();

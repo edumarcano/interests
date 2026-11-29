@@ -21,24 +21,12 @@ import type {
   SettlementOutcome,
 } from "../finance/obligations";
 import type { OwnershipPpm } from "../finance/ownership";
-import type { Opportunity } from "../opportunities/model";
 import type { RecurringContentState } from "../opportunities/recurring";
 import type { RandomState } from "../random/prng";
 import type { ActiveTransaction } from "../transactions/model";
 import type { MatchResult, ProgressState } from "./completionState";
 
-export type {
-  BusinessPurchaseDueDiligence,
-  Opportunity,
-  PrivateBusinessPurchaseInvestigation,
-  PrivateBusinessPurchaseOpportunity,
-} from "../opportunities/model";
-
-export type {
-  ActiveTransaction,
-  CashBusinessPurchaseTransaction,
-  CashReservation,
-} from "../transactions/model";
+export type { ActiveTransaction } from "../transactions/model";
 
 export type GamePhase =
   | "objective-choosing"
@@ -350,6 +338,6 @@ export interface GameState {
   readonly random: RandomState;
   readonly counters: DeterministicCounters;
   readonly activeTransaction: ActiveTransaction | null;
-  readonly opportunitiesById: Readonly<Record<OpportunityId, Opportunity>>;
+  readonly opportunitiesById: Readonly<Record<OpportunityId, never>>;
   readonly round: RoundState | null;
 }

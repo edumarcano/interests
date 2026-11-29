@@ -1,3 +1,4 @@
+import { RECURRING_CONTENT_TEMPLATES } from "@interests/rules";
 import { asPlayerId, type PlayerId } from "@interests/shared";
 import { expect, it } from "vitest";
 import { bankPayoff } from "../finance/bank";
@@ -17,6 +18,7 @@ import type {
   PlayerLoan,
   PropertyAsset,
 } from "../model/gameState";
+import { recurringInvestigationFeeCents } from "../opportunities/recurring";
 import { evaluateObjective } from "./evaluate";
 import { collectPlayerObjectiveEvidence } from "./evidence";
 import { measurePlayerObjectives } from "./measurements";
@@ -33,15 +35,11 @@ function command(
   assertGameState(result.state);
   return result.state;
 }
-function setup(
-  seed: string,
-  setupScenario: "standard-v1" | "q1-business-diagnostic" = "standard-v1",
-) {
+function setup(seed: string) {
   let state = createGame({
     gameId: "objective-evidence",
     seed,
     playerIds: ids,
-    setupScenario,
   });
   for (const id of ids)
     state = command(state, id, {
@@ -365,53 +363,78 @@ it.each([
 );
 
 function playerLendingDiagnostic() {
-  for (let seed = 0; seed < 100; seed++) {
-    let state = setup(`objective-lending-${seed}`, "q1-business-diagnostic");
-    const opportunity = Object.values(state.opportunitiesById)[0]!;
-    const borrower = opportunity.targetPlayerId;
-    const lender = ids.find(
-      (id) =>
-        id !== borrower &&
-        id !== opportunity.sellerPlayerId &&
-        state.finance.cashByPlayer[id]! >= opportunity.askingPriceCents,
-    );
-    if (!lender) continue;
-    state = actorTurn(state, borrower);
-    state = command(state, borrower, {
-      type: "PURSUE_BUSINESS_WITH_PLAYER_LOAN",
-      opportunityId: opportunity.id,
-      buyerCashContributionCents: 0,
-      requestedPrincipalCents: opportunity.askingPriceCents,
-    });
-    const transactionId = state.activeTransaction!.id;
-    state = command(state, lender, {
-      type: "SUBMIT_PLAYER_LOAN_OFFER",
-      transactionId,
-      annualRateBps: 800,
-      termQuarters: 8,
-    });
-    const transaction = state.activeTransaction!;
-    if (transaction.kind !== "cash-business-purchase")
-      throw new Error("Wrong transaction");
-    state = command(state, borrower, {
-      type: "ACCEPT_PLAYER_LOAN_OFFER",
-      transactionId,
-      expectedTermsRevision:
-        transaction.playerLoanFinancing!.offer!.termsRevision,
-    });
-    state = command(state, borrower, {
-      type: "CLOSE_BUSINESS_PURCHASE",
-      transactionId,
-    });
-    const loan = Object.values(state.finance.loansById).find(
-      (loan): loan is PlayerLoan =>
-        loan.kind === "player-loan" &&
-        loan.fundedTransactionId === transactionId,
-    )!;
-    expect(loan.originalPrincipalCents).toBe(5_000_000);
-    return { state, lender, borrower, loan };
-  }
-  throw new Error("No affordable lender for the named player-loan diagnostic");
+  let state = setup("objective-lending-shared");
+  const borrower = actor;
+  const lender = ids[1]!;
+  state = {
+    ...state,
+    finance: {
+      ...state.finance,
+      cashByPlayer: {
+        ...state.finance.cashByPlayer,
+        [borrower]: cents(100_000_000),
+        [lender]: cents(100_000_000),
+      },
+    },
+  };
+  state = actorTurn(state, borrower);
+  const template = RECURRING_CONTENT_TEMPLATES.find(
+    (item) => item.id === "local-service-company",
+  )!;
+  const existing = state.content.cardsByPlayer[borrower]!;
+  const card = {
+    ...existing,
+    templateId: template.id,
+    category: template.category,
+    askingPriceCents: cents(template.askingPriceCents),
+    investigationFeeCents: recurringInvestigationFeeCents(
+      template.askingPriceCents,
+    ),
+    facts: template.facts,
+  };
+  state = {
+    ...state,
+    content: {
+      ...state.content,
+      cardsByPlayer: { ...state.content.cardsByPlayer, [borrower]: card },
+    },
+  };
+  assertGameState(state);
+  state = command(state, borrower, {
+    type: "OPEN_SHARED_RECURRING_ACQUISITION",
+    terms: {
+      opportunityId: card.id,
+      route: "cash",
+      leadCashCents: 100_000,
+      partnerPlayerId: lender,
+      playerLoan: { annualRateBps: 800, termQuarters: 8 },
+    },
+  });
+  const opened = state.activeTransaction;
+  if (opened?.kind !== "shared-recurring-acquisition")
+    throw new Error("Missing shared acquisition");
+  const binding = {
+    transactionId: opened.id,
+    expectedTermsRevision: opened.termsRevision,
+  };
+  state = command(state, borrower, {
+    type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+    ...binding,
+  });
+  state = command(state, lender, {
+    type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+    ...binding,
+  });
+  state = command(state, borrower, {
+    type: "CLOSE_SHARED_RECURRING_ACQUISITION",
+    ...binding,
+  });
+  const loan = Object.values(state.finance.loansById).find(
+    (loan): loan is PlayerLoan =>
+      loan.kind === "player-loan" && loan.fundedTransactionId === opened.id,
+  );
+  if (!loan) throw new Error("Missing confirmed player loan");
+  return { state, lender, borrower, loan };
 }
 
 it("derives a real new mortgage and property reserves without a duplicate personal guarantee", () => {

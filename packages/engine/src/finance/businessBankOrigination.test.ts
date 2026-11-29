@@ -1,4 +1,5 @@
 import {
+  asAssetId,
   asLoanId,
   asPlayerId,
   asTransactionId,
@@ -6,7 +7,7 @@ import {
 } from "@interests/shared";
 import { describe, expect, it } from "vitest";
 import { stageOpeningFixture } from "../../test/openingFixture";
-import { createQ1BusinessDiagnosticGame } from "../game/createGame";
+import { createGame } from "../game/createGame";
 import type { WirePlayerCommand } from "../game/playerCommand";
 import { applyPlayerCommand } from "../game/playerCommand";
 import { assertGameState } from "../invariants/assertGameState";
@@ -34,7 +35,7 @@ import { postCash } from "./posting";
 
 const players = ["A", "B", "C", "D"].map(asPlayerId);
 function fixture() {
-  let state = createQ1BusinessDiagnosticGame({
+  let state = createGame({
     gameId: "bank-draft",
     seed: "business-bank-servicing",
     playerIds: players,
@@ -48,13 +49,20 @@ function fixture() {
     state = chosen.state;
   }
   const original = Object.values(state.finance.assetsById).find(
-    (asset): asset is BusinessAsset =>
-      asset.kind === "business" && asset.cashPolicyId === "retained-profit-v1",
+    (asset): asset is BusinessAsset => asset.kind === "business",
   )!;
   const seller = Object.keys(original.ownershipByPlayerPpm)[0] as PlayerId;
   const lead = players.find((player) => player !== seller)!;
+  const {
+    operatingModel: _operatingModel,
+    workCompensation: _workCompensation,
+    ...fixedOriginal
+  } = original;
   const asset: BusinessAsset = {
-    ...original,
+    ...fixedOriginal,
+    id: asAssetId("retained-origination-fixture"),
+    cashPolicyId: "retained-profit-v1",
+    debtPrincipalCents: cents(0),
     cashCents: cents(0),
     enterpriseValueCents: cents(8_000_000),
     annualOperatingProfitCents: cents(4_000_000),

@@ -5,10 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   applyAction,
+  applyPlayerCommand,
   assertGameState,
   createProgress,
   createSoleOwnership,
-  openCashBusinessPurchaseTransaction,
 } from "@interests/engine";
 import { asAssetId, asPlayerId, asRoomMemberId } from "@interests/shared";
 import { type Socket as ClientSocket, io as ioClient } from "socket.io-client";
@@ -447,7 +447,7 @@ describe("Match Crash and Restart Recovery", () => {
             debtPrincipalCents: 0,
             annualRevenueCents: 5_000_000,
             annualOperatingProfitCents: 1_000_000,
-            ownershipByPlayerPpm: createSoleOwnership(p2),
+            ownershipByPlayerPpm: createSoleOwnership(p1),
           },
         },
       },
@@ -463,7 +463,7 @@ describe("Match Crash and Restart Recovery", () => {
             [businessAssetId]: {
               cashPolicyId: "retained-profit-v1",
               annualOperatingProfitCents: 1_000_000,
-              ownershipByPlayerPpm: createSoleOwnership(p2),
+              ownershipByPlayerPpm: createSoleOwnership(p1),
             },
           },
         },
@@ -477,11 +477,16 @@ describe("Match Crash and Restart Recovery", () => {
 
     // Open an unresolved active business-purchase transaction using pure engine domain function
     // (advances state revision 4 -> 5)
-    const openTxResult = openCashBusinessPurchaseTransaction(state, {
-      buyerPlayerId: p1,
-      sellerPlayerId: p2,
+    const openTxResult = applyPlayerCommand(state, p1, {
+      type: "OPEN_BUSINESS_CAPITAL",
       assetId: businessAssetId,
-      purchasePriceCents: 6_000_000,
+      terms: {
+        kind: "secondary-stake-sale",
+        sellerPlayerId: p1,
+        buyerPlayerId: p2,
+        ownershipPpm: 100_000,
+        priceCents: 100_000,
+      },
     });
     expect(openTxResult.ok).toBe(true);
     if (!openTxResult.ok) throw new Error("open transaction failed");
@@ -499,7 +504,7 @@ describe("Match Crash and Restart Recovery", () => {
       nextState: stateWithActiveTx,
       actorPlayerId: p1,
       commandId: "open-tx-cmd-1",
-      commandType: "OPEN_BUSINESS_PURCHASE",
+      commandType: "OPEN_BUSINESS_CAPITAL",
       payloadJson: JSON.stringify({
         assetId: businessAssetId,
         purchasePriceCents: 6_000_000,
@@ -575,10 +580,18 @@ describe("Match Crash and Restart Recovery", () => {
       const c = await connectSocket(port2, cookie, roomCode);
       clients2.push(c);
       // Safe active transaction summary is present in player view
-      expect(c.bootstrap.match?.activeTransaction).toMatchObject({
-        transactionId: capturedTx.id,
-        kind: capturedTx.kind,
-      });
+      expect(c.bootstrap.match?.hasActiveTransaction).toBe(true);
+      if (
+        c.bootstrap.match?.self.playerId === p1 ||
+        c.bootstrap.match?.self.playerId === p2
+      ) {
+        expect(c.bootstrap.match?.businessCapital).toMatchObject({
+          id: capturedTx.id,
+          assetId: businessAssetId,
+        });
+      } else {
+        expect(c.bootstrap.match?.businessCapital ?? null).toBeNull();
+      }
       await syncSocket(c.socket, c.bootstrap.self.connectionGeneration);
     }
 

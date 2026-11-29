@@ -1,7 +1,6 @@
 import {
   applyAction,
   createGame,
-  createQ1BusinessDiagnosticGame,
   ENGINE_VERSION,
   settleQuarter,
   totalPublicMarketValueCents,
@@ -27,13 +26,11 @@ import { SIMULATION_VERSION } from "./version";
 
 describe("passive baseline simulation", () => {
   it("reports actual business distributions separately from company reserves and recurring owner income", () => {
-    const initial = createQ1BusinessDiagnosticGame({
+    const initial = createGame({
       gameId: "distribution-report",
       seed: "m7-planning-1",
       playerIds: STANDARD_SIMULATION_PLAYER_IDS,
     });
-    const fixture = Object.values(initial.opportunitiesById)[0];
-    if (!fixture) throw new Error("Missing business fixture");
     const ready = completePassiveBaselineSetup(initial);
     const result = simulateReadyGame(ready, 4);
     expect(result.failure).toBeNull();
@@ -42,12 +39,9 @@ describe("passive baseline simulation", () => {
       "early-stage-entrepreneur": 1_561_280,
     };
     for (const playerId of ready.playerOrder) {
-      const expected =
-        (expectedByProfile[ready.players[playerId]!.profileId] ?? 0) +
-        (playerId === fixture.sellerPlayerId ? 900_000 : 0);
       expect(
         result.playerCashFlows[playerId]?.businessDistributionsReceivedCents,
-      ).toBe(expected);
+      ).toBe(expectedByProfile[ready.players[playerId]!.profileId] ?? 0);
     }
   });
   describe("setup policy (Section 29)", () => {

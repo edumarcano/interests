@@ -35,14 +35,12 @@ import type {
   QuarterStartFinanceBasis,
   RecurringPersonalFinance,
 } from "../model/gameState";
-import { attachQ1BusinessOpportunityFixture } from "../opportunities/q1Fixture";
 import { generateRecurringContent } from "../opportunities/recurring";
 import { createRandomState } from "../random/prng";
 import { nextDeterministicId } from "./deterministicIds";
 import { generateDeterministicSetup } from "./setup";
 
 export interface CreateGameInput {
-  readonly setupScenario?: "standard-v1" | "q1-business-diagnostic";
   readonly gameId: string;
   readonly seed: string;
   readonly playerIds: readonly PlayerId[];
@@ -338,21 +336,9 @@ export function createGame(input: CreateGameInput): GameState {
     }
   }
 
-  const q1Fixture =
-    input.setupScenario === "q1-business-diagnostic"
-      ? attachQ1BusinessOpportunityFixture(
-          assetsById,
-          {},
-          currentCounters,
-          input.playerIds,
-          cashByPlayer,
-          1,
-        )
-      : { assetsById, counters: currentCounters, opportunitiesById: {} };
-
   const quarterStartBasis: QuarterStartFinanceBasis = {
-    businessesById: captureBusinessBasis(q1Fixture.assetsById),
-    propertiesById: capturePropertyBasis(q1Fixture.assetsById),
+    businessesById: captureBusinessBasis(assetsById),
+    propertiesById: capturePropertyBasis(assetsById),
     recurringByPlayer: captureRecurringBasis(recurringByPlayer),
     quarter: 1,
     cashByPlayer: { ...cashByPlayer },
@@ -367,13 +353,13 @@ export function createGame(input: CreateGameInput): GameState {
     cashByPlayer,
     recurringByPlayer,
     loansById,
-    assetsById: q1Fixture.assetsById,
+    assetsById,
     publicMarketsByPlayer,
     quarterStartBasis,
   };
   const initialState: GameState = {
     content: {
-      scenario: input.setupScenario ?? "standard-v1",
+      scenario: "standard-v1",
       random: createRandomState(`${input.seed}:recurring-content-v1`),
       generatedQuarter: 0,
       cardsByPlayer: Object.fromEntries(
@@ -401,20 +387,13 @@ export function createGame(input: CreateGameInput): GameState {
       lastMarketUpdate: null,
     },
     random: setup.random,
-    counters: q1Fixture.counters,
+    counters: currentCounters,
     activeTransaction: null,
-    opportunitiesById: q1Fixture.opportunitiesById,
+    opportunitiesById: {},
     round: null,
   };
 
   const state = generateRecurringContent(initialState);
   assertGameState(state);
   return state;
-}
-
-/** Explicitly named legacy vertical-slice setup; ordinary games never receive its free company. */
-export function createQ1BusinessDiagnosticGame(
-  input: CreateGameInput,
-): GameState {
-  return createGame({ ...input, setupScenario: "q1-business-diagnostic" });
 }

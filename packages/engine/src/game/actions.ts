@@ -4,10 +4,6 @@ import type { JournalEntry } from "../finance/journal";
 import type { SettlementOutcome } from "../finance/obligations";
 import { assertGameState } from "../invariants/assertGameState";
 import type { GamePhase, GameState, PlayerState } from "../model/gameState";
-import type {
-  InvestigateOpportunityErrorCode,
-  PursueOpportunityErrorCode,
-} from "../opportunities/model";
 import type { TransactionErrorCode } from "../transactions/model";
 
 export interface ChooseObjectiveAction {
@@ -51,9 +47,11 @@ export type ActionErrorCode =
   | "JOURNAL_ID_EXHAUSTED"
   | "SETTLEMENT_ID_EXHAUSTED"
   | "OPPORTUNITY_ID_EXHAUSTED"
-  | TransactionErrorCode
-  | InvestigateOpportunityErrorCode
-  | PursueOpportunityErrorCode;
+  | "NOT_FOUND_OR_NOT_VISIBLE"
+  | "OPPORTUNITY_NOT_AVAILABLE"
+  | "ALREADY_INVESTIGATED"
+  | "INSUFFICIENT_AVAILABLE_CASH"
+  | TransactionErrorCode;
 
 export type ActionResult =
   | {

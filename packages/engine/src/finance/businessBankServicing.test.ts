@@ -1,7 +1,12 @@
-import { asLoanId, asPlayerId, type PlayerId } from "@interests/shared";
+import {
+  asAssetId,
+  asLoanId,
+  asPlayerId,
+  type PlayerId,
+} from "@interests/shared";
 import { describe, expect, it } from "vitest";
 import { stageOpeningFixture } from "../../test/openingFixture";
-import { createQ1BusinessDiagnosticGame } from "../game/createGame";
+import { createGame } from "../game/createGame";
 import { applyPlayerCommand } from "../game/playerCommand";
 import { getActiveSpotlightPlayerId } from "../game/round";
 import { assertGameState } from "../invariants/assertGameState";
@@ -22,7 +27,7 @@ const owner = players[0]!;
 function fixture(
   options: { profit?: number; cash?: number; starting?: boolean } = {},
 ) {
-  let state = createQ1BusinessDiagnosticGame({
+  let state = createGame({
     gameId: "business-bank-servicing",
     seed: "business-bank-servicing",
     playerIds: players,
@@ -37,24 +42,34 @@ function fixture(
   }
   const original = Object.values(state.finance.assetsById).find(
     (asset): asset is BusinessAsset =>
-      asset.kind === "business" &&
-      asset.cashPolicyId ===
-        (options.starting ? "starting-company-v1" : "retained-profit-v1"),
+      asset.kind === "business" && asset.cashPolicyId === "starting-company-v1",
   );
   if (!original) throw new Error("Missing synthetic base company");
-  // Fixed synthetic bank-servicing calibration, separate from operating dynamics.
-  const { operatingModel: _operatingModel, ...fixedOriginal } = original;
-  const asset: BusinessAsset = {
-    ...fixedOriginal,
-    annualOperatingProfitCents: cents(options.profit ?? 4_000_000),
-    cashCents: cents(options.cash ?? 187_959),
-    ...(options.starting
-      ? {}
-      : {
-          enterpriseValueCents: cents(6_000_000),
-          ownershipByPlayerPpm: createSoleOwnership(owner),
-        }),
-  };
+  const {
+    operatingModel: _operatingModel,
+    workCompensation: _workCompensation,
+    ...fixedOriginal
+  } = original;
+  const asset: BusinessAsset = options.starting
+    ? {
+        ...fixedOriginal,
+        ...(original.workCompensation
+          ? { workCompensation: original.workCompensation }
+          : {}),
+        cashPolicyId: "starting-company-v1",
+        annualOperatingProfitCents: cents(options.profit ?? 4_000_000),
+        cashCents: cents(options.cash ?? 187_959),
+      }
+    : {
+        ...fixedOriginal,
+        id: asAssetId("retained-bank-fixture"),
+        cashPolicyId: "retained-profit-v1",
+        annualOperatingProfitCents: cents(options.profit ?? 4_000_000),
+        cashCents: cents(options.cash ?? 187_959),
+        enterpriseValueCents: cents(6_000_000),
+        debtPrincipalCents: cents(0),
+        ownershipByPlayerPpm: createSoleOwnership(owner),
+      };
   const principal = cents(4_000_000),
     rate = basisPoints(800),
     payment = calculateAmortizingSchedule({
