@@ -128,6 +128,45 @@ function bound(
     expectedTermsRevision: tx(state).termsRevision,
   };
 }
+it("rejects a non-owner's probes uniformly before revealing transaction ID, revision or rights changes", () => {
+  const state = open(fixture(), { kind: "sale" });
+  const live = tx(state);
+  const property = state.finance.assetsById[assetId] as PropertyAsset;
+  const rightsChanged: GameState = {
+    ...state,
+    finance: {
+      ...state.finance,
+      assetsById: {
+        ...state.finance.assetsById,
+        [assetId]: {
+          ...property,
+          ownershipByPlayerPpm: {
+            [a]: ownershipPpm(500_000),
+            [b]: ownershipPpm(500_000),
+          },
+        },
+      },
+    },
+  };
+  for (const [input, transactionId, expectedTermsRevision] of [
+    [state, live.id, live.termsRevision],
+    [state, `${live.id}0`, live.termsRevision],
+    [state, live.id, live.termsRevision + 1],
+    [rightsChanged, live.id, live.termsRevision],
+  ] as const)
+    expect(
+      applyPlayerCommand(input, c, {
+        type: "CONFIRM_JOINT_PROPERTY",
+        transactionId,
+        expectedTermsRevision,
+      }),
+    ).toEqual({
+      ok: false,
+      state: input,
+      code: "PROPERTY_OWNER_REQUIRED",
+      journalEntries: [],
+    });
+});
 function allConfirm(state: GameState) {
   state = accepted(state, a, bound(state, "CONFIRM_JOINT_PROPERTY"));
   return accepted(state, b, bound(state, "CONFIRM_JOINT_PROPERTY"));

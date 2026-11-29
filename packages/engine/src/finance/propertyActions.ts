@@ -36,6 +36,7 @@ import {
   propertyLoanQuote,
   roundedRatio,
 } from "./bank";
+import { FinanceDecimal } from "./decimal";
 import type { JournalEntry } from "./journal";
 import { basisPoints, cents } from "./money";
 import { allocateProportionalCents, ownershipPpm } from "./ownership";
@@ -166,16 +167,30 @@ export function propertyOffers(
       let low = 0,
         high = Math.min(
           property.marketValueCents,
-          roundedRatio(
-            property.marketValueCents,
-            propertyLoanQuote(state, playerId, property, 0, rateKind)
-              .maxShareBps,
-          ),
+          new FinanceDecimal(property.marketValueCents)
+            .times(
+              propertyLoanQuote(state, playerId, property, 0, rateKind)
+                .maxShareBps,
+            )
+            .div(10_000)
+            .floor()
+            .toNumber(),
         );
       while (low < high) {
         const mid = Math.ceil((low + high) / 2);
+        const quote = propertyLoanQuote(
+          state,
+          playerId,
+          property,
+          mid,
+          rateKind,
+        );
+        // Size from collateral and income only; overdue borrowers still see an unclosable amount.
         if (
-          propertyLoanQuote(state, playerId, property, mid, rateKind).dscrPass
+          quote.ltvPass &&
+          quote.dscrPass &&
+          quote.scheduledQuarterlyPaymentCents >
+            roundedRatio(mid, quote.annualRateBps, 40_000)
         )
           low = mid;
         else high = mid - 1;

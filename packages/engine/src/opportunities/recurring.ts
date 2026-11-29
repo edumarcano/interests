@@ -378,6 +378,7 @@ export function generateRecurringContent(state: GameState): GameState {
             player,
             next.id,
             priceNoise.value - RECURRING_CONTENT_RULES.askingPriceVariationBps,
+            factNoise.value,
           )
         : undefined;
     if (businessBuyer) price = cents(businessBuyer.operatingEnterpriseBidCents);

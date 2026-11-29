@@ -247,14 +247,14 @@ export function applySharedRecurringAcquisitionCommand(
   }
   const tx = state.activeTransaction;
   if (!tx) return reject("NO_ACTIVE_TRANSACTION");
-  if (tx.id !== command.transactionId) return reject("TRANSACTION_ID_MISMATCH");
   if (tx.kind !== "shared-recurring-acquisition")
-    return reject("INVALID_TRANSACTION_KIND");
-  if (tx.termsRevision !== command.expectedTermsRevision)
-    return reject("STALE_TERMS_REVISION");
+    return reject("PROPERTY_OWNER_REQUIRED");
   const lead = actor === tx.leadPlayerId;
   if (!lead && actor !== tx.terms.partnerPlayerId)
     return reject("PROPERTY_OWNER_REQUIRED");
+  if (tx.id !== command.transactionId) return reject("TRANSACTION_ID_MISMATCH");
+  if (tx.termsRevision !== command.expectedTermsRevision)
+    return reject("STALE_TERMS_REVISION");
   switch (command.type) {
     case "REVISE_SHARED_RECURRING_ACQUISITION": {
       if (!lead) return reject("NOT_ACTIVE_SPOTLIGHT");

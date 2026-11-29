@@ -1,5 +1,6 @@
-import { asPlayerId, type PlayerId } from "@interests/shared";
+import { type AssetId, asPlayerId, type PlayerId } from "@interests/shared";
 import { describe, expect, it } from "vitest";
+import { cents } from "../finance/money";
 import { createGame } from "../game/createGame";
 import { applyPlayerCommand } from "../game/playerCommand";
 import { projectPlayerGameState } from "../game/playerView";
@@ -7,7 +8,11 @@ import { getActiveSpotlightPlayerId } from "../game/round";
 import { assertGameState } from "../invariants/assertGameState";
 import type { BusinessAsset, GameState } from "../model/gameState";
 import { measurePlayerObjectives } from "../objectives/measurements";
-import { recurringCandidateWeights } from "./recurring";
+import { drawUint32 } from "../random/prng";
+import {
+  generateRecurringContent,
+  recurringCandidateWeights,
+} from "./recurring";
 import {
   recurringBusinessExitQuote,
   seasonedSoleOwnedBusinesses,
@@ -118,6 +123,76 @@ describe("ordinary matched recurring business exits", () => {
       operatingEnterpriseBidCents: 1,
     });
     expect(() => assertGameState(corrupt)).toThrow();
+  });
+  it("lets the matched buyer target every seasoned sole-owned company, not only the lowest asset ID", () => {
+    const state = ready();
+    const [original] = seasonedSoleOwnedBusinesses(state, seller);
+    if (!original) throw new Error("Expected a seasoned company");
+    const largerId = "asset-90" as AssetId;
+    expect(state.finance.assetsById[largerId]).toBeUndefined();
+    const progress = state.progress.byPlayer[seller]!;
+    // Synthetic second seasoned company; generation is pure, so the snapshot is not committed.
+    const twoCompanies: GameState = {
+      ...state,
+      finance: {
+        ...state.finance,
+        assetsById: {
+          ...state.finance.assetsById,
+          [largerId]: {
+            ...original,
+            id: largerId,
+            enterpriseValueCents: cents(original.enterpriseValueCents * 3),
+          },
+        },
+      },
+      progress: {
+        byPlayer: {
+          ...state.progress.byPlayer,
+          [seller]: {
+            ...progress,
+            assetsById: {
+              ...progress.assetsById,
+              [largerId]: progress.assetsById[original.id]!,
+            },
+            quarters: progress.quarters.map((quarter) =>
+              Object.hasOwn(quarter.companyOperatingProfitById, original.id)
+                ? {
+                    ...quarter,
+                    companyOperatingProfitById: {
+                      ...quarter.companyOperatingProfitById,
+                      [largerId]:
+                        quarter.companyOperatingProfitById[original.id]!,
+                    },
+                  }
+                : quarter,
+            ),
+          },
+        },
+      },
+      content: { ...state.content, generatedQuarter: state.currentQuarter - 1 },
+    };
+    expect(
+      seasonedSoleOwnedBusinesses(twoCompanies, seller).map(
+        (asset) => asset.id,
+      ),
+    ).toEqual([original.id, largerId]);
+    const targeted = new Set<AssetId>();
+    let random = state.content.random;
+    for (let draw = 0; draw < 400 && targeted.size < 2; draw++) {
+      random = drawUint32(random).nextState;
+      const generated = generateRecurringContent({
+        ...twoCompanies,
+        content: { ...twoCompanies.content, random },
+      });
+      const buyer = generated.content.cardsByPlayer[seller]!.businessBuyer;
+      if (!buyer) continue;
+      expect(buyer.referenceEnterpriseValueCents).toBe(
+        (twoCompanies.finance.assetsById[buyer.assetId] as BusinessAsset)
+          .enterpriseValueCents,
+      );
+      targeted.add(buyer.assetId);
+    }
+    expect([...targeted].sort()).toEqual([original.id, largerId].sort());
   });
   it("closes an unchanged ordinary company's matched exit once with exact net proceeds, fee and bank payoff", () => {
     const state = ready(),
