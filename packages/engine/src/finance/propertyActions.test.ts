@@ -218,6 +218,28 @@ describe("M7 bank and property production commands", () => {
     expect(business.annualRateBps).toBe(state.economy.baseRateBps + 175 + 150);
     expect(business.maxShareBps).toBe(5000);
   });
+  it("still shows overdue borrowers sized but unclosable mortgage quotes", () => {
+    const state = ready();
+    const overdue = {
+      ...state,
+      finance: {
+        ...state.finance,
+        livingArrearsByPlayer: {
+          ...state.finance.livingArrearsByPlayer,
+          [actor]: cents(10_000),
+        },
+      },
+    };
+    expect(bankBorrowerStrength(overdue, actor).overdue).toBe(true);
+    const current = propertyOffers(state, actor)[0]!.quotes;
+    const quotes = propertyOffers(overdue, actor)[0]!.quotes;
+    expect(quotes.map((quote) => quote.principalCents)).toEqual(
+      current.map((quote) => quote.principalCents),
+    );
+    const bank = quotes.filter((quote) => quote.principalCents > 0);
+    expect(bank).toHaveLength(2);
+    expect(bank.every((quote) => !quote.canClose)).toBe(true);
+  });
   it("retains the first installment for a personal loan originated this quarter", () => {
     const state = ready();
     const oldReserve = bankBorrowerStrength(

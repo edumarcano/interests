@@ -877,6 +877,8 @@ The rotating spotlight owns at most one deal. Explicit confirmations bind the cu
 | Expansion and labor | Expansion spends company cash against next-quarter profit, preserving earned input. Shared expansion requires unanimous confirmation. A paid worker must retain an ownership position; after resignation the former worker can transfer their remaining stake while replacement management and unpaid work claims continue. |
 | Business bank debt | Fixed business debt settles from company cash before distributions. The trusted origination helper requires an actual funded closing draft, approved underwriting, retained personal and company reserves, and a matching closing gap. Recurring business acquisition uses this helper in packet 7. |
 
+**Amendment (November 29, 2026):** Company and asset bank debt is non-recourse and stays with the company, so encumbrance never limits the transferred share. A secondary sale or auction of the entire company follows the same rules as a partial stake; the former whole-company debt/arrears exception allowed two 50% sales but blocked one 100% sale. An active paid worker still cannot sell their entire position. `asset-bank-loan.leadPlayerId` remains origination evidence only.
+
 ### Joint property execution
 
 Shared sale, refinance and renovation use one `joint-property` transaction with an ownership snapshot, frozen engine quote, terms revision and explicit owner confirmations. Revised terms clear all confirmations and reservations. Only current owners see the detailed proposal; every client receives the public transaction-presence flag used to disable unrelated major actions.

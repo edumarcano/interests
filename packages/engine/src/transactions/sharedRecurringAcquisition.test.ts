@@ -45,6 +45,142 @@ it("discovers realistic partnership purchases independently of private rival fin
   expect(recurringCandidateWeights(privateChange, partner)).toEqual(templates);
 });
 
+function openingRound(seed: string) {
+  let state = createGame({
+    gameId: "shared-recurring-close",
+    seed,
+    playerIds: players,
+  });
+  for (const player of players) {
+    const result = applyPlayerCommand(state, player, {
+      type: "CHOOSE_OBJECTIVE",
+      objectiveId: state.players[player]!.offeredObjectiveIds[0],
+    });
+    if (!result.ok) throw new Error(result.code);
+    state = result.state;
+  }
+  const begun = applyPlayerCommand(state, lead, { type: "BEGIN_ROUND" });
+  if (!begun.ok) throw new Error(begun.code);
+  return begun.state;
+}
+
+it("rejects a non-party's probes uniformly before revealing transaction ID or revision", () => {
+  const opening = openingRound("m7-shared-recurring-64");
+  const opened = applyPlayerCommand(opening, lead, {
+    type: "OPEN_SHARED_RECURRING_ACQUISITION",
+    terms: {
+      opportunityId: opening.content.cardsByPlayer[lead]!.id,
+      leadCashCents: 100_000,
+      partnerPlayerId: partner,
+      route: "cash",
+      partnerOwnershipPpm: 600_000,
+    },
+  });
+  if (!opened.ok) throw new Error(opened.code);
+  const state = opened.state;
+  const live = state.activeTransaction!;
+  if (live.kind !== "shared-recurring-acquisition")
+    throw new Error("Missing proposal");
+  for (const [transactionId, expectedTermsRevision] of [
+    [live.id, live.termsRevision],
+    [`${live.id}0`, live.termsRevision],
+    [live.id, live.termsRevision + 1],
+  ] as const)
+    expect(
+      applyPlayerCommand(state, rival, {
+        type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+        transactionId,
+        expectedTermsRevision,
+      }),
+    ).toEqual({
+      ok: false,
+      state,
+      code: "PROPERTY_OWNER_REQUIRED",
+      journalEntries: [],
+    });
+});
+
+it.each(["ownership", "player-loan"] as const)(
+  "sizes a smaller closable bank loan when the lead's cash exceeds the maximum-LTV down payment (%s partner)",
+  (mode) => {
+    const opening = openingRound("m7-shared-recurring-64");
+    // Synthetic lead liquidity: enough to fund the whole maximum-LTV down payment alone.
+    let state = {
+      ...opening,
+      finance: {
+        ...opening.finance,
+        cashByPlayer: {
+          ...opening.finance.cashByPlayer,
+          [lead]: cents(100_000_000),
+        },
+      },
+    };
+    assertGameState(state);
+    const card = state.content.cardsByPlayer[lead]!;
+    expect(card.templateId).toBe("local-service-company");
+    const solo = getRecurringAcquisitionQuotes(state, lead, card.id).find(
+      (quote) => quote.route === "bank-fixed",
+    )!;
+    expect(solo.canClose).toBe(true);
+    const terms: SharedRecurringAcquisitionTerms = {
+      opportunityId: card.id,
+      leadCashCents: solo.cashRequiredCents + 100_000,
+      partnerPlayerId: partner,
+      route: "bank-fixed",
+      ...(mode === "ownership"
+        ? { partnerOwnershipPpm: 400_000 }
+        : { playerLoan: { annualRateBps: 611, termQuarters: 5 } }),
+    } as SharedRecurringAcquisitionTerms;
+    const quote = getRecurringAcquisitionQuotes(state, lead, card.id, {
+      leadCashCents: terms.leadCashCents,
+      partner: terms.playerLoan
+        ? { playerId: partner, playerLoan: terms.playerLoan }
+        : { playerId: partner, ownershipPpm: terms.partnerOwnershipPpm! },
+    }).find((item) => item.route === "bank-fixed")!;
+    expect(quote.canClose).toBe(true);
+    expect(quote.principalCents).toBeGreaterThan(0);
+    expect(quote.principalCents).toBeLessThan(solo.principalCents);
+    expect(quote.cashRequiredCents).toBeGreaterThan(terms.leadCashCents);
+    const send = (
+      player: typeof lead,
+      command: Parameters<typeof applyPlayerCommand>[2],
+    ) => {
+      const result = applyPlayerCommand(state, player, command);
+      if (!result.ok) throw new Error(result.code);
+      assertGameState(result.state);
+      state = result.state;
+      return result;
+    };
+    send(lead, { type: "OPEN_SHARED_RECURRING_ACQUISITION", terms });
+    const tx = state.activeTransaction;
+    if (tx?.kind !== "shared-recurring-acquisition")
+      throw new Error("Missing proposal");
+    expect(tx.quote.principalCents).toBe(quote.principalCents);
+    const binding = { transactionId: tx.id, expectedTermsRevision: 1 };
+    for (const player of [lead, partner])
+      send(player, {
+        type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+        ...binding,
+      });
+    const receipt = send(lead, {
+      type: "CLOSE_SHARED_RECURRING_ACQUISITION",
+      ...binding,
+    });
+    const assetId = state.content.cardsByPlayer[lead]!.acquiredAssetId!;
+    expect(
+      Object.values(state.finance.loansById).find(
+        (loan) =>
+          loan.kind === "asset-bank-loan" && loan.borrowerAssetId === assetId,
+      )?.originalPrincipalCents,
+    ).toBe(quote.principalCents);
+    expect(
+      receipt.journalEntries
+        .filter((entry) => entry.reason === "recurring-acquisition-equity")
+        .reduce((sum, entry) => sum + entry.amountCents, 0),
+    ).toBe(quote.cashRequiredCents);
+  },
+);
+
 it.each(["cash", "bank-fixed", "player-loan", "bank-and-player-loan"] as const)(
   "closes a genuine ordinary card with named partners using %s only after both confirm the same terms",
   (route) => {

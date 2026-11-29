@@ -65,7 +65,9 @@ export function planPropertySettlement(
       obligation: calculateLoanObligation(loan, quarter),
     }))
     .filter((row) => row.obligation !== null)
-    .sort((a, b) => a.loan.id.localeCompare(b.loan.id));
+    .sort((a, b) =>
+      a.loan.id < b.loan.id ? -1 : a.loan.id > b.loan.id ? 1 : 0,
+    );
   const total = cents(
     due.reduce((sum, row) => sum + row.obligation!.amountDueCents, 0),
   );

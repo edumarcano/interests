@@ -113,6 +113,27 @@ function asset(state: GameState): PropertyAsset {
 }
 
 describe("shared catalogue property acquisition", () => {
+  it("rejects a non-buyer's probes uniformly before revealing transaction ID or revision", () => {
+    const state = open(ready());
+    const live = tx(state);
+    for (const [transactionId, expectedTermsRevision] of [
+      [live.id, live.termsRevision],
+      [`${live.id}0`, live.termsRevision],
+      [live.id, live.termsRevision + 1],
+    ] as const)
+      expect(
+        applyPlayerCommand(state, c, {
+          type: "CONFIRM_PROPERTY_ACQUISITION",
+          transactionId,
+          expectedTermsRevision,
+        }),
+      ).toEqual({
+        ok: false,
+        state,
+        code: "PROPERTY_OWNER_REQUIRED",
+        journalEntries: [],
+      });
+  });
   it.each([false, true])(
     "closes cash/bank=%s with exact negotiated ownership, funded cash, costs, basis and next-quarter rights",
     (mortgage) => {
