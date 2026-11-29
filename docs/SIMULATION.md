@@ -12,7 +12,7 @@ pnpm --filter @interests/simulation exec tsx src/cli.ts --games 25 --quarters 8 
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--scenario` | `passive-baseline-v1` | Passive batch or fixed financial acceptance scenarios |
+| `--scenario` | `passive-baseline-v1` | `passive-baseline-v1`, `finance-acceptance-v1`, or `active-policy-v1` |
 | `--games` | `1000` | Positive integer game count |
 | `--quarters` | `20` | Positive integer settlement horizon |
 | `--seed-prefix` | `baseline-v1` | Indexed deterministic seeds; changing it changes the batch |
@@ -24,6 +24,38 @@ pnpm --filter @interests/simulation exec tsx src/cli.ts --games 25 --quarters 8 
 ```
 
 The report contains configuration and engine/rules compatibility identifiers. Repeating an identical command on the same versions produces identical JSON. `simulationVersion` identifies the report format independently of engine rules.
+
+## Active policy
+
+`active-policy-v1` plays four-player Standard V1 matches from `createGame` until `phase === "finished"`. Each seat chooses an offered objective, sets `SET_FOCUS` at round start, then acts in the spotlight through `applyPlayerCommand`. The last spotlight pass settles the quarter. A match ends on an ordinary victory or the Q32 safety draw.
+
+Decisions use that player's `projectPlayerGameState`, player-scoped acquisition quotes after diligence, and `@interests/rules`. The policy does not read the hidden regime, another player's objective, or unrevealed diligence facts. A rejected command is counted and the seat passes instead of retrying it. Each spotlight is capped, then `PASS_SPOTLIGHT`.
+
+`offered` mode selects the offered objective with the lowest seat count so far in the batch. `target-objective` mode also makes the seat who was offered the rotating target, or `--target-objective`, select that objective. Every Standard deal offers all eight objectives, so a rotation covers each objective.
+
+| Objective | Spotlight heuristic |
+| --- | --- |
+| `founder` | Business focus, diligence, bank-financed acquisition, full-ownership expansion, exit finale |
+| `property-magnate` | Property focus, mortgage acquisition, renovation, standing landmark finale |
+| `independent` | Property and market income, then resign or confirm independence |
+| `capital-allocator` | Public-fund rebalancing and diversified acquisitions, trade or equity finale |
+| `financier` | Financing focus, fund affordable NPC loans, standing loan finale |
+| `deal-maker` | Acquisitions, profitable exits, and large fund trades |
+| `executive-owner` | Steady, major, and executive-ownership career offers, then the ownership finale |
+| `wealth-architect` | Career, markets, and acquisitions, then a large deployment finale |
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--games` | `40` | Matches to play |
+| `--seed-prefix` | `baseline-v1` | Indexed seeds `prefix:000000` |
+| `--objective-mode` | `offered` | `offered` or `target-objective` |
+| `--target-objective` | rotating eight ids | Forced when offered; only with `target-objective` |
+
+Omit `--quarters`. `byObjective` uses the eight rules ids. `byProfile` uses all eight starting profiles; each match seats four of them. `nearMissCount` counts safety-draw seats whose own checks are at least half met. Quarter means are rounded to tenths. Gameplay telemetry counts accepted career choices, expansion investment, Q1–Q8 and Q9+ recurring draws, NPC loan funding, defaults, collected interest, and accepted finale actions.
+
+```powershell
+pnpm --filter @interests/simulation simulate -- --scenario active-policy-v1 --games 40 --seed-prefix m8-baseline
+```
 
 ## Financial acceptance scenarios
 
