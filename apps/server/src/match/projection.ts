@@ -1,5 +1,6 @@
 import { type GameState, projectPlayerGameState } from "@interests/engine";
 import {
+  OBJECTIVE_INSTRUCTIONS,
   OBJECTIVES,
   type ObjectiveId,
   PROFILES,
@@ -17,6 +18,18 @@ import type {
   RoomMemberId,
 } from "@interests/shared";
 import type { MatchMemberRecord, MatchRoomMember } from "./types.js";
+
+function objectiveOption(id: string): MatchObjectiveOptionView {
+  const objDef = OBJECTIVES[id as ObjectiveId];
+  const instructions = OBJECTIVE_INSTRUCTIONS[id as ObjectiveId];
+  return {
+    id: objDef?.id ?? id,
+    name: objDef?.name ?? id,
+    family: objDef?.family ?? "unknown",
+    summary: instructions?.[0] ?? "",
+    finaleSummary: instructions?.[1] ?? "",
+  };
+}
 
 /**
  * Combines pure engine GameState projection with lobby member metadata
@@ -83,31 +96,17 @@ export function buildMatchPlayerView(params: {
     : undefined;
 
   const offeredObjectives = pureProjection.self.offeredObjectiveIds.map(
-    (id) => {
-      const objDef = OBJECTIVES[id as ObjectiveId];
-      return objDef
-        ? { id: objDef.id, name: objDef.name, family: objDef.family }
-        : { id, name: id, family: "unknown" };
-    },
+    objectiveOption,
   ) as [MatchObjectiveOptionView, MatchObjectiveOptionView];
 
   const selectedObjective: MatchObjectiveOptionView | null = pureProjection.self
     .selectedObjectiveId
-    ? (() => {
-        const objDef =
-          OBJECTIVES[pureProjection.self.selectedObjectiveId as ObjectiveId];
-        return objDef
-          ? { id: objDef.id, name: objDef.name, family: objDef.family }
-          : {
-              id: pureProjection.self.selectedObjectiveId,
-              name: pureProjection.self.selectedObjectiveId,
-              family: "unknown",
-            };
-      })()
+    ? objectiveOption(pureProjection.self.selectedObjectiveId)
     : null;
 
   const loans: readonly MatchSelfLoanView[] = pureProjection.self.loans.map(
     (l) => ({
+      displayName: l.displayName,
       id: l.id,
       kind: l.kind,
       role: l.role,

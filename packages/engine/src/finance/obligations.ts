@@ -1,3 +1,4 @@
+import type { PublicMarketInstrumentId } from "@interests/rules";
 import type {
   AssetId,
   LoanId,
@@ -49,7 +50,55 @@ export interface LoanPaymentOutcome {
   readonly closingUnpaidInterestCents: Cents;
 }
 
+/** Exact per-player cash facts of one settlement; line items reconcile to the net change. */
+export interface PlayerQuarterCashSummary {
+  readonly openingCashCents: Cents;
+  readonly closingCashCents: Cents;
+  readonly netCashChangeCents: number;
+  readonly workCompensationCents: Cents;
+  readonly cashYieldCents: Cents;
+  readonly publicMarketDividendsCents: Cents;
+  readonly propertyDistributionsCents: Cents;
+  readonly businessDistributionsCents: Cents;
+  readonly loanInterestReceivedCents: Cents;
+  readonly loanPrincipalReceivedCents: Cents;
+  readonly livingExpensesPaidCents: Cents;
+  readonly debtServicePaidCents: Cents;
+  readonly newArrearsCents: Cents;
+  readonly curedArrearsCents: Cents;
+  readonly endingLivingArrearsCents: Cents;
+}
+
+export interface PlayerMarketRevaluationLine {
+  readonly instrumentId: PublicMarketInstrumentId;
+  readonly openingValueCents: Cents;
+  readonly returnBps: number;
+  readonly revaluationChangeCents: number;
+  readonly dividendCents: Cents;
+  readonly closingValueCents: Cents;
+}
+
+export interface PropertySettlementOutcome {
+  readonly assetId: AssetId;
+  readonly scheduledRentCents: Cents;
+  readonly collectedRentCents: Cents;
+  readonly occupancyBps: number;
+  readonly operatingExpensesCents: Cents;
+  readonly debtServicePaidCents: Cents;
+  readonly netCashFlowCents: number;
+  readonly valueChangeCents: number;
+  readonly endingValueCents: Cents;
+  readonly distributionsByPlayer: Readonly<Record<PlayerId, Cents>>;
+}
+
 export interface SettlementOutcome {
+  readonly cashSummaryByPlayer: Readonly<
+    Record<PlayerId, PlayerQuarterCashSummary>
+  >;
+  readonly marketRevaluationByPlayer: Readonly<
+    Record<PlayerId, readonly PlayerMarketRevaluationLine[]>
+  >;
+  readonly propertySettlements: readonly PropertySettlementOutcome[];
   readonly businesses: readonly BusinessSettlementOutcome[];
   readonly settlementId: SettlementId;
   readonly quarter: number;

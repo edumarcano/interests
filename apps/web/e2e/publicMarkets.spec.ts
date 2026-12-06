@@ -50,13 +50,18 @@ test("four browsers buy and rebalance real funds with private previews and durab
     for (const [index, page] of pages.entries()) {
       expect(views[index]!.economicConditions).toEqual({
         baseRateBps: 450,
+        baseRateChangeBps: 0,
         annualInflationBps: 250,
         creditEnvironment: "normal",
+        economicActivity: "steady",
+        lastMarketReturnsBps: null,
       });
       await expect(page.getByTestId("economic-conditions")).toHaveText(
         "Base rate 4.50% · Annual inflation 2.50% · Credit normal",
       );
       expect(JSON.stringify(views[index])).not.toContain("operatingRandom");
+      expect(JSON.stringify(views[index])).not.toContain("regimeUsed");
+      expect(JSON.stringify(views[index])).not.toContain("currentRegime");
     }
     for (let index = 0; index < 4; index++) {
       const page = pages[index]!;

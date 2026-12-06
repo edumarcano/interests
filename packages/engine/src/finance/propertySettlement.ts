@@ -124,5 +124,11 @@ export function planPropertySettlement(
       playerCashAccount(playerId),
       "property-operating-distribution",
     );
-  return { postings, loansById: updatedLoans, loanPayments };
+  return {
+    postings,
+    loansById: updatedLoans,
+    loanPayments,
+    debtServicePaidCents: cents(debtPaid),
+    distributionsByPlayer: distributions,
+  };
 }
