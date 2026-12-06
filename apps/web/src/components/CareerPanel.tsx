@@ -144,17 +144,30 @@ export function CareerPanel({
                 . Ownership income starts next quarter.
               </p>
             )}
-            {!offer.affordable && <p>Insufficient cash for this offer.</p>}
-            <button
-              className="btn-gold"
-              type="button"
-              disabled={!canAct || !offer.affordable}
-              onClick={() =>
-                void send({ type: "ACCEPT_CAREER_OFFER", offerId: offer.id })
-              }
-            >
-              Accept {offer.name}
-            </button>
+            {offer.finaleOnly ? (
+              <p role="status">
+                The one-time ordinary executive ownership grant has already been
+                used. This position is only available as the Executive Owner
+                finale when eligible.
+              </p>
+            ) : (
+              <>
+                {!offer.affordable && <p>Insufficient cash for this offer.</p>}
+                <button
+                  className="btn-gold"
+                  type="button"
+                  disabled={!canAct || !offer.affordable}
+                  onClick={() =>
+                    void send({
+                      type: "ACCEPT_CAREER_OFFER",
+                      offerId: offer.id,
+                    })
+                  }
+                >
+                  Accept {offer.name}
+                </button>
+              </>
+            )}
           </article>
         ))}
       </div>

@@ -113,6 +113,9 @@ export function getCareerOffers(
           t.ownershipCostCents > 0 ? { ...EXECUTIVE_COMPANY_TERMS } : null,
         affordable:
           getAvailableCashCents(state, playerId) >= totalCashRequiredCents,
+        ...(t.ownershipCostCents > 0 && progress.executiveCompanyGranted
+          ? { finaleOnly: true as const }
+          : {}),
         tradeoff:
           t.ownershipCostCents > 0
             ? "Buy $100,000 of a managed company from an external seller and pay the quoted business purchase fee. Investment can lose value; no company cash is created. Replaces your current labor role."

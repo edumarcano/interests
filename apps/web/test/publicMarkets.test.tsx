@@ -206,7 +206,7 @@ async function openMarketPreview() {
   await screen.findByTestId("market-trade-preview");
 }
 describe("private explicit market finale choice", () => {
-  it.each(["capital-allocator", "deal-maker", "wealth-architect"])(
+  it.each(["capital-allocator", "wealth-architect"])(
     "offers %s a separate quoted finale confirmation and sends only the explicit wrapper",
     async (objectiveId) => {
       stubPreview();
@@ -248,6 +248,7 @@ describe("private explicit market finale choice", () => {
   it.each([
     "founder",
     "property-magnate",
+    "deal-maker",
     "independent",
     "financier",
     "executive",
@@ -307,7 +308,7 @@ describe("private explicit market finale choice", () => {
   });
   it("uses only matching private eligibility and blocks stale, paused and off-turn finale confirmation", async () => {
     stubPreview();
-    const eligible = marketFinaleMatch("deal-maker"),
+    const eligible = marketFinaleMatch("capital-allocator"),
       send = vi.fn();
     const { rerender } = render(
       <PublicMarketsPanel
@@ -361,7 +362,7 @@ describe("private explicit market finale choice", () => {
     rerender(
       <PublicMarketsPanel
         roomCode="ROOM"
-        match={marketFinaleMatch("deal-maker", "ineligible")}
+        match={marketFinaleMatch("capital-allocator", "ineligible")}
         isPaused={false}
         onSendCommand={send}
       />,

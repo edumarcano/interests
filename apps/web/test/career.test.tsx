@@ -481,6 +481,47 @@ it("keeps ordinary executive acceptance separate and offers a finale only for fu
   );
 });
 
+it("shows no ordinary accept button for a finale-only executive offer while the finale still works", async () => {
+  const view = finaleMatch("executive-owner");
+  const valid = view.self.financialDetails.careerOffers[1]!;
+  const send = vi.fn().mockResolvedValue({ ok: true });
+  render(
+    <CareerPanel
+      match={{
+        ...view,
+        self: {
+          ...view.self,
+          financialDetails: {
+            ...view.self.financialDetails,
+            careerOffers: view.self.financialDetails.careerOffers.map((o) =>
+              o.id === valid.id ? { ...o, finaleOnly: true } : o,
+            ),
+          },
+        },
+      }}
+      isPaused={false}
+      onSendCommand={send}
+    />,
+  );
+  expect(
+    screen.queryByRole("button", { name: `Accept ${valid.name}` }),
+  ).toBeNull();
+  expect(
+    screen.getByText(/only available as the Executive Owner finale/),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: `Attempt Executive Owner finale: ${valid.name}`,
+    }),
+  );
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith({
+      type: "PURSUE_FINALE",
+      action: { type: "ACCEPT_CAREER_OFFER", offerId: valid.id },
+    }),
+  );
+});
+
 it("hides private finale controls for ineligible, missing, mismatched and unsupported objectives or a finished match", () => {
   const base = finaleMatch("independent");
   const send = vi.fn();

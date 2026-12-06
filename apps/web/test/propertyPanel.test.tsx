@@ -85,3 +85,156 @@ it("reviews authoritative terms, cancels locally and submits the exact selected 
     }),
   );
 });
+
+function finaleView(objectiveId: string, status: "eligible" | "ineligible") {
+  const base = {
+    players: [],
+    round: { activeSpotlightPlayerId: "A" },
+    activeTransaction: null,
+    self: {
+      playerId: "A",
+      selectedObjectiveId: objectiveId,
+      availableCashCents: 4_000_000,
+      propertyManagement: [
+        {
+          assetId: "prop-1",
+          displayName: "Duplex",
+          cashCents: 0,
+          reserveTargetCents: 0,
+          payoffCents: 0,
+          saleFeeCents: 0,
+          netSaleProceedsCents: 5_000_000,
+          canSell: true,
+          canRenovate: false,
+          renovated: false,
+          renovationCostCents: 0,
+          refinancingQuotes: [],
+        },
+      ],
+      financialDetails: {
+        properties: [],
+        objectiveEvaluation: { objectiveId, status, checks: [] },
+      },
+      propertyOffers: [
+        {
+          catalogueId: "residential-duplex",
+          name: "Residential duplex",
+          askingPriceCents: 10_000_000,
+          scheduledQuarterlyRentCents: 275_000,
+          occupancyBps: 9500,
+          operatingExpenseRatioBps: 3000,
+          quotes: [
+            {
+              termQuarters: 0,
+              creditGrade: "good",
+              creditEnvironment: "normal",
+              maximumLtvBps: 0,
+              minimumDscrBps: 0,
+              principalCents: 0,
+              rateKind: "fixed",
+              annualRateBps: 0,
+              quarterlyPaymentCents: 0,
+              feeCents: 1,
+              assetReserveCents: 1,
+              personalReserveCents: 1,
+              cashRequiredCents: 1,
+              canClose: true,
+            },
+          ],
+        },
+      ],
+    },
+  };
+  return base as unknown as MatchPlayerView;
+}
+
+function openBuy() {
+  fireEvent.click(screen.getByText("View cash and mortgage terms"));
+  fireEvent.click(screen.getByRole("button", { name: "Review cash purchase" }));
+}
+
+it.each(["property-magnate", "deal-maker"])(
+  "offers %s an explicit BUY_PROPERTY finale confirmation beside the ordinary one",
+  async (objectiveId) => {
+    const send = vi.fn().mockResolvedValue({ ok: true });
+    render(
+      <PropertyPanel
+        match={finaleView(objectiveId, "eligible")}
+        isPaused={false}
+        onSendCommand={send}
+      />,
+    );
+    openBuy();
+    expect(
+      screen.getByRole("button", { name: "Confirm property action" }),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm purchase as Finale" }),
+    );
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: "PURSUE_FINALE",
+        action: {
+          type: "BUY_PROPERTY",
+          catalogueId: "residential-duplex",
+          principalCents: 0,
+          rateKind: "fixed",
+        },
+      }),
+    );
+  },
+);
+
+it("offers only deal-maker a SELL_PROPERTY finale confirmation", async () => {
+  const send = vi.fn().mockResolvedValue({ ok: true });
+  const { unmount } = render(
+    <PropertyPanel
+      match={finaleView("deal-maker", "eligible")}
+      isPaused={false}
+      onSendCommand={send}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Review sale" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Confirm sale as Finale" }),
+  );
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith({
+      type: "PURSUE_FINALE",
+      action: { type: "SELL_PROPERTY", assetId: "prop-1" },
+    }),
+  );
+  unmount();
+  render(
+    <PropertyPanel
+      match={finaleView("property-magnate", "eligible")}
+      isPaused={false}
+      onSendCommand={send}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Review sale" }));
+  expect(screen.queryByRole("button", { name: /as Finale/ })).toBeNull();
+});
+
+it.each([
+  ["property-magnate", "ineligible"],
+  ["deal-maker", "ineligible"],
+  ["founder", "eligible"],
+  ["capital-allocator", "eligible"],
+] as const)(
+  "hides property finale buttons for %s when %s",
+  (objectiveId, status) => {
+    render(
+      <PropertyPanel
+        match={finaleView(objectiveId, status)}
+        isPaused={false}
+        onSendCommand={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Review sale" }));
+    expect(screen.queryByRole("button", { name: /as Finale/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel review" }));
+    openBuy();
+    expect(screen.queryByRole("button", { name: /as Finale/ })).toBeNull();
+  },
+);
