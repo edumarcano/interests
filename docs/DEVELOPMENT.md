@@ -1,8 +1,8 @@
 # Development status
 
-**Updated:** 2026-11-20
-**Active milestone:** 7, full gameplay rules and content  
-**Current focus:** M8 retirement of the legacy cash business purchase and Q1 diagnostic opportunity. Ordinary Standard V1 flows own the replacement coverage.
+**Updated:** 2026-12-06
+**Active milestone:** 8, playtest readiness (M7 merged; all M8 PRs open and unmerged)  
+**Current focus:** The M8 code and automated-evidence packets (PR-M8-1 to PR-M8-8) are complete. The next step is the four-player physical LAN playtest protocol (PT-1 to PT-3) below, then tuning from human findings.
 
 ## Milestone 6: physical playtest outcome
 
@@ -172,6 +172,60 @@ Reproduce the telemetry with `pnpm --filter @interests/simulation simulate -- --
 
 PR-M8-6 extends the canonical settlement outcome and the recipient projections so the mobile player view can render a truthful Last Quarter Receipt without client-side finance. The outcome now holds per-player cash summaries that reconcile to the journal, per-instrument market revaluation lines and per-property settlement rows. Each player sees only their own lines. Public economic conditions add the base-rate change, a bucketed economic-activity readout and the last market returns, and still never expose the hidden regime. Objective checks carry display units, assets and loans carry human names, pending business expansions are visible, and objective summaries are split into build and finale text. Compatibility is engine `0.0.20`, shared `0.0.21`, rules `0.0.14`, and persistence `0.0.17`.
 
+
+## M8 delivery summary
+
+Every M8 PR is open and unmerged. Merge only with explicit user approval, in order.
+
+| PR | Branch | Deliverable | Status |
+| --- | --- | --- | --- |
+| PR-M8-1 | `feat/m8-simulation-policy-runner` ([#46](https://github.com/edumarcano/interests/pull/46)) | Spotlight-aware 8-objective policy runner and baseline telemetry | Open, unmerged |
+| PR-M8-2 | `refactor/m8-web-format-errors` ([#48](https://github.com/edumarcano/interests/pull/48)) | Shared web `format.ts`, exact input parsers, human error copy, display names | Open, unmerged |
+| PR-M8-3 | `refactor/m8-retire-legacy-cash-purchase` ([#47](https://github.com/edumarcano/interests/pull/47)) | Retire the M6 cash business purchase and Q1 diagnostic | Open, unmerged |
+| PR-M8-4 | `refactor/m8-unified-consent-and-ledgers` ([#49](https://github.com/edumarcano/interests/pull/49)) | One consent coordinator, 3-click initiator auto-confirm, dead ledgers removed | Open, unmerged |
+| PR-M8-5 | `feat/m8-balance-and-pacing` ([#51](https://github.com/edumarcano/interests/pull/51)) | Career, expansion, recurring deck and objective rebalance to Q16-Q22 (ARCH-051) | Open, unmerged |
+| PR-M8-6 | `feat/m8-educational-receipts-projections` ([#50](https://github.com/edumarcano/interests/pull/50)) | Exact settlement receipts and privacy-safe macro projections | Open, unmerged |
+| PR-M8-7 | `feat/m8-mobile-player-view-ux` ([#52](https://github.com/edumarcano/interests/pull/52)) | Tabbed mobile Player View, sticky header, Last Quarter Receipt, objective progress bars | Open, unmerged |
+| PR-M8-8 | `test/m8-playtest-readiness-campaign` | Four-viewport player-view E2E, `pnpm play` LAN smoke check, this playtest protocol | Local only, uncommitted; verification below |
+
+### PR-M8-8 verification
+
+- `apps/web/e2e/mobilePlayerView.spec.ts` drives four independent Chromium contexts (1280x800 host, 390x844, 320x568, 768x1024) on seed `m8-mobile-player-view-1`. It covers lobby QR and join link, inline Build/Finale rules, all five tabs with zero horizontal overflow, the desktop Snapshot rail, the Q1 empty receipt, progress bars without `NaN`/`Infinity`, a real Q1 to Q2 settlement (two Broad Market Fund buys, two passes), the populated receipt matching `self.lastSettlement`, observable economic conditions without `currentRegime`/`regimeUsed`, and seat 2 never receiving seat 1's objective.
+- LAN launcher smoke: `pnpm play` on a spare port with a temporary database served the production bundle at `/`, answered `/api/health`, listed LAN origins at `/api/runtime-info`, created a room and served its `/?room=CODE` join deep link, and the port was closed after the process tree was killed. `apps/server/test/staticServing.test.ts` and `lanDiscovery.test.ts` already cover the same server helpers, so no new unit test was added. The smoke run is manual, not a committed test.
+- Exact check counts are recorded in the PR description when the branch is committed.
+
+## Four-player physical LAN playtest protocol
+
+### Pre-flight
+
+1. On the host machine run `pnpm build:web`, then `pnpm play`. The launcher binds `0.0.0.0:3000` and prints `Local origin` and one or more `LAN origin` lines.
+2. Pick the LAN origin on the same network as the phones (a virtual-adapter address such as `192.168.56.1` will not work). Open it on the host, create a room, and have the other three players scan the lobby QR code or open the join link.
+3. On Windows, allow Node.js through the firewall for private networks if other devices cannot connect. Confirm `http://<LAN origin>/api/health` loads on a phone first.
+4. Use four devices (for example laptop, two phones, tablet) on one network. Keep a clock and a notes sheet. Record the build commit.
+
+### PT-1: clarity and phone UX
+
+- Each player reads the two objective cards without help. Note whether the inline Build and Finale text is enough to choose.
+- After Q1 settles, each player explains their Last Quarter Receipt (opening cash, net change, markets, arrears) in their own words.
+- On phones, move through all five tabs (Turn, Finances, Portfolio, Objective, Table). Note any horizontal scrolling, hidden controls or lost context.
+- Confirm Pass Spotlight in the sticky header is always reachable and appears only on the active player's screen.
+- Complete one deal and count the clicks for the 3-click consent flow (propose, counterparty confirms, initiator closes).
+
+### PT-2: pacing and balance
+
+- Target 45 to 60 minutes of active play, with a decisive objective finale between Q16 and Q22. Log the finishing quarter and elapsed time.
+- Record which objectives were chosen and whether any felt unwinnable or obvious.
+- Watch the open M8 telemetry findings: `early-stage-entrepreneur` won 0 of 20 policy seats, `Independent` was the slowest objective (median Q26.5), and recession quarters drove most market-loan defaults (53 of 210 funded loans). Note if human play shows the same stress.
+
+### PT-3: table talk, multi-party deals and resilience
+
+- Complete at least one player-to-player loan, equity sale or co-purchase, with negotiation spoken at the table.
+- Mid-match, put one phone to sleep (or switch Wi-Fi briefly) for about a minute, then reopen it. Confirm it rejoins at the same quarter and revision with its private view intact, and that the match pauses and resumes as designed.
+
+### What each evidence type proves
+
+- **Automated tests** prove deterministic rules, accounting and privacy, the five-tab layout without overflow at 320, 390, 768 and 1280 px, and server startup and restart behavior. They do not show that anyone understands the screens.
+- **Only physical playtests** can validate comprehension, enjoyment, real Wi-Fi and firewall behavior, touch ergonomics, table-talk pace, human-scale game length and whether the policy-based balance numbers hold for people.
 
 ## M7 completion and M8 handoff
 
