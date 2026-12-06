@@ -4,9 +4,14 @@ import type {
   PropertyAcquisitionCommand,
 } from "@interests/shared";
 import { ownershipPpm } from "../finance/ownership";
-import { draftPropertyOwnerAction } from "../finance/propertyActions";
+import {
+  draftPropertyOwnerAction,
+  type PropertyRealizedFacts,
+  propertyRealizedFacts,
+} from "../finance/propertyActions";
 import type { ActionErrorCode, ActionResult } from "../game/actions";
 import { nextDeterministicId } from "../game/deterministicIds";
+import type { EconomicActionFinalizer } from "../game/finalization";
 import {
   advanceSpotlight,
   cancelActiveTransactionAndAdvanceSpotlight,
@@ -144,6 +149,7 @@ export function applyPropertyAcquisitionConsent(
   state: GameState,
   actor: PlayerId,
   command: ConsentTransactionCommand,
+  finalize?: EconomicActionFinalizer<PropertyRealizedFacts>,
 ): ActionResult {
   const reject = (code: ActionErrorCode): ActionResult => ({
     ok: false,
@@ -239,6 +245,31 @@ export function applyPropertyAcquisitionConsent(
       },
     );
     if (!draft.ok) return { ...draft, state, journalEntries: [] };
+    if (finalize) {
+      const facts = propertyRealizedFacts(
+        state,
+        draft.state,
+        actor,
+        {
+          type: "BUY_PROPERTY",
+          catalogueId: tx.terms.catalogueId,
+          principalCents: tx.terms.principalCents,
+          rateKind: tx.terms.rateKind,
+        },
+        "sole-owner",
+      );
+      if (!facts) return reject("INVALID_ACTION");
+      return finalize({
+        before: state,
+        draft: draft.state,
+        actorPlayerId: actor,
+        journalEntries: draft.journalEntries.map((entry) => ({
+          ...entry,
+          relatedTransactionId: tx.id,
+        })),
+        facts,
+      });
+    }
     const advanced = advanceSpotlight(draft.state, actor);
     if (!advanced.ok) return { ...advanced, state, journalEntries: [] };
     return {

@@ -1,4 +1,5 @@
 import { type BANK_CREDIT_GRADES, OBJECTIVE_TARGETS } from "./completion";
+import type { EconomicRegimeId } from "./economy";
 
 type MarketCreditGrade = (typeof BANK_CREDIT_GRADES)[number]["id"];
 interface MarketBorrowerTemplate {
@@ -11,6 +12,17 @@ interface MarketBorrowerTemplate {
   readonly quarterlyRepaymentCapacityCents: number;
   readonly size: "small" | "medium" | "large";
 }
+
+/** [PROTOTYPE] Share of a borrower's stated repayment capacity available in each regime. */
+export const NPC_REPAYMENT_CAPACITY_REGIME_BPS: Readonly<
+  Record<EconomicRegimeId, number>
+> = Object.freeze({
+  expansion: 10_000,
+  overheating: 10_000,
+  recovery: 10_000,
+  slowdown: 9_600,
+  recession: 8_200,
+});
 
 /** Standing purchase-order borrower offered privately only as a qualified finale. */
 export const FINANCIER_FINALE_BORROWER = Object.freeze({
@@ -36,7 +48,7 @@ export const MARKET_BORROWER_TEMPLATES: readonly MarketBorrowerTemplate[] =
           principalCents: 1_000_000,
           creditGrade: "excellent",
           termQuarters: 4,
-          quarterlyRepaymentCapacityCents: 300_000,
+          quarterlyRepaymentCapacityCents: 320_000,
           size: "small",
         },
         {
@@ -56,7 +68,7 @@ export const MARKET_BORROWER_TEMPLATES: readonly MarketBorrowerTemplate[] =
           principalCents: 12_000_000,
           creditGrade: "limited",
           termQuarters: 6,
-          quarterlyRepaymentCapacityCents: 2_100_000,
+          quarterlyRepaymentCapacityCents: 2_700_000,
           size: "medium",
         },
         {
@@ -66,7 +78,7 @@ export const MARKET_BORROWER_TEMPLATES: readonly MarketBorrowerTemplate[] =
           principalCents: 18_000_000,
           creditGrade: "moderate",
           termQuarters: 8,
-          quarterlyRepaymentCapacityCents: 2_800_000,
+          quarterlyRepaymentCapacityCents: 3_000_000,
           size: "large",
         },
         {
@@ -76,7 +88,7 @@ export const MARKET_BORROWER_TEMPLATES: readonly MarketBorrowerTemplate[] =
           principalCents: 30_000_000,
           creditGrade: "moderate",
           termQuarters: 8,
-          quarterlyRepaymentCapacityCents: 4_500_000,
+          quarterlyRepaymentCapacityCents: 4_800_000,
           size: "large",
         },
       ] as const satisfies readonly MarketBorrowerTemplate[]

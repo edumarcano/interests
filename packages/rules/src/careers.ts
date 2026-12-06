@@ -21,7 +21,7 @@ export const CAREER_TEMPLATES = Object.freeze([
   Object.freeze({
     id: "executive",
     name: "Executive ownership position",
-    raiseBps: 3500,
+    raiseBps: 2500,
     transitionCostCents: 0,
     minimumAnnualCapacityCents: 12_000_000,
     role: "executive",
@@ -29,9 +29,13 @@ export const CAREER_TEMPLATES = Object.freeze([
   }),
 ] as const);
 export const CAREER_REENTRY_ANNUAL_CENTS = 6_000_000;
+/** [PROTOTYPE] Annual labor compensation ceiling for career raises (~$300k/year). */
+export const CAREER_SALARY_CAP_CENTS = 30_000_000;
+/** [PROTOTYPE] Steady and major raises are offered at most once per this many quarters. */
+export const CAREER_RAISE_COOLDOWN_QUARTERS = 2;
 export const EXECUTIVE_COMPANY_TERMS = Object.freeze({
   annualRevenueCents: 10_000_000,
-  annualOperatingProfitCents: 2_000_000,
+  annualOperatingProfitCents: 1_400_000,
   enterpriseValueCents: 10_000_000,
   companyCashCents: 0,
   debtPrincipalCents: 0,

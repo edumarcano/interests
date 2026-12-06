@@ -7,8 +7,22 @@ import { startTestServer } from "./support/serverHarness";
 test("four ordinary browser clients produce one explicit Executive Owner winner and recover it after restart", async ({
   browser,
 }) => {
-  test.setTimeout(180_000);
-  const seed = "m7-acceptance-executive-owner-0";
+  test.setTimeout(420_000);
+  // Ordinary play under the M8 career bounds: a verified engine run of this exact plan wins at Q20.
+  const seed = "m8-acceptance-executive-owner-3";
+  const MAJOR_QUARTERS = [1, 3, 5, 8, 10, 12];
+  const EXECUTIVE_QUARTER = 6;
+  const FINALE_QUARTER = 20;
+  const FUND_BUYS: Readonly<Record<number, string>> = {
+    11: "77024.00",
+    13: "119288.00",
+    14: "71992.00",
+    15: "73408.00",
+    16: "73852.00",
+    17: "74980.00",
+    18: "75948.00",
+    19: "76844.00",
+  };
   const server = await startTestServer({ ordinarySeed: seed });
   const contexts = await Promise.all(
     [320, 390, 768, 1280].map((width) =>
@@ -79,7 +93,7 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
       .toBe("business");
 
     let beforeFinale: MatchPlayerView | undefined;
-    for (let quarter = 1; quarter <= 16; quarter++) {
+    for (let quarter = 1; quarter <= FINALE_QUARTER; quarter++) {
       await expect(host.getByTestId("quarter-heading")).toHaveText(
         `Quarter ${quarter}`,
       );
@@ -95,25 +109,23 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
         );
         if (index < 0) throw new Error("Expected a synchronized active seat");
         const page = pages[index]!;
-        if (index === 0 && [1, 3, 5, 7, 9].includes(quarter)) {
+        if (index === 0 && MAJOR_QUARTERS.includes(quarter)) {
           await page
             .getByRole("button", {
               name: "Accept Major promotion",
               exact: true,
             })
             .click();
-        } else if (index === 0 && [8, 12, 14].includes(quarter)) {
+        } else if (index === 0 && quarter === EXECUTIVE_QUARTER) {
           await page
             .getByRole("button", {
               name: "Accept Executive ownership position",
               exact: true,
             })
             .click();
-        } else if (index === 0 && quarter === 13) {
-          await buyFund(page, "Income / Defensive Fund", "61226.45");
-        } else if (index === 0 && quarter === 15) {
-          await buyFund(page, "Broad Market Fund", "75000");
-        } else if (index === 0 && quarter === 16) {
+        } else if (index === 0 && FUND_BUYS[quarter]) {
+          await buyFund(page, "Income / Defensive Fund", FUND_BUYS[quarter]!);
+        } else if (index === 0 && quarter === FINALE_QUARTER) {
           beforeFinale = current;
           expect(
             current.self.financialDetails.objectiveEvaluation?.status,
@@ -127,14 +139,6 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
           await page
             .getByRole("button", { name: /^Attempt Executive Owner finale/ })
             .click();
-        } else if (index === 1 && quarter === 1) {
-          await buyFund(page, "Growth Fund", "1000");
-        } else if (index === 2 && quarter === 2) {
-          await page
-            .getByRole("button", { name: /^Accept Steady role/ })
-            .click();
-        } else if (index === 3 && quarter === 3) {
-          await buyFund(page, "Income / Defensive Fund", "500");
         } else {
           await page.getByTestId("pass-spotlight-btn").click();
         }
@@ -146,15 +150,17 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
       }
     }
     if (!beforeFinale)
-      throw new Error("Expected an ordinary explicit finale in Q16");
+      throw new Error(
+        `Expected an ordinary explicit finale in Q${FINALE_QUARTER}`,
+      );
     const result = {
       kind: "objective-victory",
       winnerPlayerId: "player-1",
-      completedQuarter: 16,
+      completedQuarter: FINALE_QUARTER,
     };
     for (const page of pages) {
       await expect(page.getByTestId("final-result-description")).toHaveText(
-        "Morgan won in Quarter 16.",
+        `Morgan won in Quarter ${FINALE_QUARTER}.`,
       );
       await expect(page.getByTestId("winning-economic-action")).toHaveText(
         "Accepted an ownership-linked executive position.",
@@ -170,7 +176,7 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
       expect(match.result).toEqual(result);
       expect(match.phase).toBe("finished");
       expect(match.round).toBeNull();
-      expect(match.self.lastSettlement?.quarter).toBe(15);
+      expect(match.self.lastSettlement?.quarter).toBe(FINALE_QUARTER - 1);
     }
     expect(terminal[0]!.self.cashCents).toBe(
       beforeFinale.self.cashCents - 10_200_000,
@@ -196,7 +202,7 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
             partnerIds: [],
           },
         ]),
-        latestAction: { kind: "executive-ownership", quarter: 16 },
+        latestAction: { kind: "executive-ownership", quarter: FINALE_QUARTER },
       });
       expect(
         rival.self.ownedAssets?.some((asset) => asset.id === newCompany?.id),
@@ -250,7 +256,7 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
       matchStatus: "FINISHED",
       roomStatus: "FINISHED",
       result,
-      lastSettledQuarter: 15,
+      lastSettledQuarter: FINALE_QUARTER - 1,
       revision: terminal[0]!.revision,
       receipts: [{ outcome: "ACCEPTED", revision: terminal[0]!.revision }],
     });

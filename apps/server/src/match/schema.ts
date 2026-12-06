@@ -320,6 +320,22 @@ const ExpandBusinessPayloadSchema = z
   })
   .strict();
 
+const BuyPropertyPayloadSchema = z
+  .object({
+    type: z.literal("BUY_PROPERTY"),
+    catalogueId: z.string().min(1).max(64),
+    principalCents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    rateKind: z.enum(["fixed", "variable"]),
+  })
+  .strict();
+
+const SellPropertyPayloadSchema = z
+  .object({
+    type: z.literal("SELL_PROPERTY"),
+    assetId: z.string().min(1).max(64),
+  })
+  .strict();
+
 export const PursueFinalePayloadSchema = z
   .object({
     type: z.literal("PURSUE_FINALE"),
@@ -332,6 +348,8 @@ export const PursueFinalePayloadSchema = z
       FundRecurringLoanPayloadSchema,
       ExpandBusinessPayloadSchema,
       CloseTransactionPayloadSchema,
+      BuyPropertyPayloadSchema,
+      SellPropertyPayloadSchema,
       z.object({ type: z.literal("CONFIRM_INDEPENDENCE") }).strict(),
     ]),
   })
@@ -460,24 +478,9 @@ export const PlayerCommandPayloadSchema = z.discriminatedUnion("type", [
   TradePublicMarketsPayloadSchema,
   AcceptCareerOfferPayloadSchema,
   ResignLaborPayloadSchema,
-  z
-    .object({
-      type: z.literal("BUY_PROPERTY"),
-      catalogueId: z.string().min(1).max(64),
-      principalCents: z
-        .number()
-        .int()
-        .nonnegative()
-        .max(Number.MAX_SAFE_INTEGER),
-      rateKind: z.enum(["fixed", "variable"]),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("SELL_PROPERTY"),
-      assetId: z.string().min(1).max(64),
-    })
-    .strict(),
+  BuyPropertyPayloadSchema,
+  SellPropertyPayloadSchema,
+
   z
     .object({
       type: z.literal("RENOVATE_PROPERTY"),

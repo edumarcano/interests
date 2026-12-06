@@ -146,7 +146,7 @@ describe("authored landmark acquisitions use the existing authoritative close", 
         kind: "property",
         marketKind: "residential",
         marketValueCents: 67_000_000,
-        scheduledQuarterlyRentCents: 1_800_000,
+        scheduledQuarterlyRentCents: 2_200_000,
         ownershipByPlayerPpm: { [actor]: 1_000_000 },
         cashCents: quote.assetReserveCents,
       });
@@ -180,7 +180,7 @@ describe("authored landmark acquisitions use the existing authoritative close", 
     expect(asset).toMatchObject({
       marketKind: "commercial",
       marketValueCents: 112_000_000,
-      scheduledQuarterlyRentCents: 3_300_000,
+      scheduledQuarterlyRentCents: 3_900_000,
       occupancyBps: 9200,
     });
     expect(result.state.revision).toBe(state.revision + 1);
@@ -266,7 +266,7 @@ describe("authored landmark acquisitions use the existing authoritative close", 
       ).toMatchObject({ annualOperatingProfitCents: 0 });
     },
   );
-  it("weights the new commercial decision more from Q9 while retaining quick-majority unowned choices", () => {
+  it("weights the new commercial decision more from Q9 while drawing only external opportunities", () => {
     const initial = ready();
     const base = {
       ...initial,
@@ -314,14 +314,7 @@ describe("authored landmark acquisitions use the existing authoritative close", 
       before.find((item) => item.template.id === "commercial-service-center")!
         .weight * 2,
     );
-    expect(
-      after
-        .filter((item) => item.template.intensity === "quick")
-        .reduce((sum, item) => sum + item.weight, 0),
-    ).toBeGreaterThan(
-      after
-        .filter((item) => item.template.intensity !== "quick")
-        .reduce((sum, item) => sum + item.weight, 0),
-    );
+    expect(after.every((item) => !item.template.fallbackOnly)).toBe(true);
+    expect(after.length).toBeGreaterThan(0);
   });
 });

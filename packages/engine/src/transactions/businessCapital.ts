@@ -1,4 +1,5 @@
 import {
+  type AssetId,
   asAssetId,
   type BusinessCapitalCommand,
   type ConsentTransactionCommand,
@@ -9,7 +10,7 @@ import {
   applyCompanyExpansion,
   type BusinessExpansionRealizedFacts,
 } from "../finance/businessExpansion";
-import { cents } from "../finance/money";
+import { type Cents, cents } from "../finance/money";
 import type { ActionErrorCode, ActionResult } from "../game/actions";
 import { nextDeterministicId } from "../game/deterministicIds";
 import type { EconomicActionFinalizer } from "../game/finalization";
@@ -373,11 +374,21 @@ export function applyBusinessCapitalCommand(
   }
 }
 
+/** Realized facts of a business-capital close that may complete an objective finale. */
+export type BusinessCapitalRealizedFacts =
+  | BusinessExpansionRealizedFacts
+  | {
+      readonly kind: "business-stake-sale";
+      readonly assetId: AssetId;
+      readonly sellerPlayerId: PlayerId;
+      readonly considerationCents: Cents;
+    };
+
 export function applyBusinessCapitalConsent(
   state: GameState,
   actor: PlayerId,
   command: ConsentTransactionCommand,
-  finalize?: EconomicActionFinalizer<BusinessExpansionRealizedFacts>,
+  finalize?: EconomicActionFinalizer<BusinessCapitalRealizedFacts>,
 ): ActionResult {
   const reject = (code: ActionErrorCode): ActionResult => ({
     ok: false,
@@ -475,7 +486,11 @@ export function applyBusinessCapitalConsent(
         };
       };
       if (finalize) {
-        if (plan.action.kind !== "company-expansion")
+        const action = plan.action;
+        if (
+          action.kind !== "company-expansion" &&
+          action.kind !== "secondary-stake-sale"
+        )
           return reject("FINALE_ACTION_UNAVAILABLE");
         const drafted = draftClose();
         if (!drafted.ok)
@@ -485,12 +500,20 @@ export function applyBusinessCapitalConsent(
           draft: drafted.state,
           actorPlayerId: actor,
           journalEntries: drafted.journalEntries,
-          facts: {
-            kind: "business-expansion",
-            assetId: tx.assetId,
-            totalInvestmentCents: cents(plan.action.investmentCents),
-            ownerContributionCents: cents(0),
-          },
+          facts:
+            action.kind === "company-expansion"
+              ? {
+                  kind: "business-expansion",
+                  assetId: tx.assetId,
+                  totalInvestmentCents: cents(action.investmentCents),
+                  ownerContributionCents: cents(0),
+                }
+              : {
+                  kind: "business-stake-sale",
+                  assetId: tx.assetId,
+                  sellerPlayerId: action.sellerPlayerId,
+                  considerationCents: cents(action.priceCents),
+                },
         });
       }
       return resolveTerminalTransactionAndAdvanceSpotlight(

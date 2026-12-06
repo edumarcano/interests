@@ -11,6 +11,10 @@ import {
 } from "../finance/businessExpansion";
 import type { JournalEntry } from "../finance/journal";
 import {
+  applyPropertyCommand,
+  type PropertyRealizedFacts,
+} from "../finance/propertyActions";
+import {
   type MarketTradeFacts,
   tradePublicMarketsAndAdvanceSpotlight,
 } from "../finance/publicMarketTrading";
@@ -33,6 +37,8 @@ import {
   type RecurringAcquisitionRealizedFacts,
 } from "../opportunities/recurringPurchase";
 import { applyBusinessCapitalConsent } from "../transactions/businessCapital";
+import { applyJointPropertyConsent } from "../transactions/jointProperty";
+import { applyPropertyAcquisitionConsent } from "../transactions/propertyAcquisition";
 import { applySharedRecurringConsent } from "../transactions/sharedRecurringAcquisition";
 import { evaluateObjective } from "./evaluate";
 import { measurePlayerObjectives } from "./measurements";
@@ -301,13 +307,31 @@ const acquisitionRoutes = {
   Record<ObjectiveId, (facts: RecurringAcquisitionRealizedFacts) => boolean>
 >;
 
+/** Real property closes: purchases for property-magnate and deal-maker, sales for deal-maker. */
+function propertyFinaleQualifies(
+  objectiveId: ObjectiveId,
+  facts: PropertyRealizedFacts,
+): boolean {
+  if (facts.kind === "property-acquisition")
+    return (
+      (objectiveId === "property-magnate" &&
+        facts.priceCents >=
+          OBJECTIVE_TARGETS["property-magnate"].finaleAcquisitionCents) ||
+      (objectiveId === "deal-maker" &&
+        facts.priceCents >=
+          OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents)
+    );
+  return (
+    objectiveId === "deal-maker" &&
+    facts.grossConsiderationCents >=
+      OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents
+  );
+}
+
 const marketRoutes = {
   "capital-allocator": ({ purchasedCents }: MarketTradeFacts) =>
     purchasedCents >=
     OBJECTIVE_TARGETS["capital-allocator"].finaleInvestmentCents,
-  "deal-maker": ({ purchasedCents, soldCents }: MarketTradeFacts) =>
-    Math.max(purchasedCents, soldCents) >=
-    OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents,
   "wealth-architect": ({ purchasedCents, soldCents }: MarketTradeFacts) =>
     Math.max(purchasedCents, soldCents) >=
     OBJECTIVE_TARGETS["wealth-architect"].finaleDeploymentCents,
@@ -330,6 +354,8 @@ const economicActionKeys: Readonly<
     "ownerContributionCents",
   ],
   TRADE_PUBLIC_MARKETS: ["type", "trades"],
+  BUY_PROPERTY: ["type", "catalogueId", "principalCents", "rateKind"],
+  SELL_PROPERTY: ["type", "assetId"],
   CLOSE_TRANSACTION: ["type", "transactionId", "expectedTermsRevision"],
 };
 
@@ -445,10 +471,71 @@ function pursueEconomicFinale(
         objectiveId === "founder"
       )
         return applyBusinessCapitalConsent(state, actor, action, (input) =>
-          finalizeObjectiveAction(input, expansionRoute),
+          finalizeObjectiveAction(input, {
+            objectiveId: "founder",
+            qualifies: (finalization) =>
+              finalization.facts.kind === "business-expansion" &&
+              expansionRoute.qualifies({
+                ...finalization,
+                facts: finalization.facts,
+              }),
+          }),
+        );
+      if (objectiveId === "deal-maker" && tx.kind === "business-capital")
+        return applyBusinessCapitalConsent(state, actor, action, (input) =>
+          finalizeObjectiveAction(
+            { ...input, before: state },
+            {
+              objectiveId,
+              qualifies: ({ facts }) =>
+                facts.kind === "business-stake-sale" &&
+                facts.sellerPlayerId === actor &&
+                facts.considerationCents >=
+                  OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents,
+            },
+          ),
+        );
+      if (
+        tx.kind === "property-acquisition" &&
+        (objectiveId === "property-magnate" || objectiveId === "deal-maker")
+      )
+        return applyPropertyAcquisitionConsent(state, actor, action, (input) =>
+          finalizeObjectiveAction(input, {
+            objectiveId,
+            qualifies: ({ facts }) =>
+              propertyFinaleQualifies(objectiveId, facts),
+          }),
+        );
+      if (tx.kind === "joint-property" && objectiveId === "deal-maker")
+        return applyJointPropertyConsent(state, actor, action, (input) =>
+          finalizeObjectiveAction(input, {
+            objectiveId,
+            qualifies: ({ facts }) =>
+              propertyFinaleQualifies(objectiveId, facts),
+          }),
         );
       return rejection(state, "FINALE_ACTION_UNAVAILABLE");
     }
+    case "BUY_PROPERTY":
+      if (objectiveId === "property-magnate" || objectiveId === "deal-maker")
+        return applyPropertyCommand(state, actor, action, (input) =>
+          finalizeObjectiveAction(input, {
+            objectiveId,
+            qualifies: ({ facts }) =>
+              propertyFinaleQualifies(objectiveId, facts),
+          }),
+        );
+      break;
+    case "SELL_PROPERTY":
+      if (objectiveId === "deal-maker")
+        return applyPropertyCommand(state, actor, action, (input) =>
+          finalizeObjectiveAction(input, {
+            objectiveId,
+            qualifies: ({ facts }) =>
+              propertyFinaleQualifies(objectiveId, facts),
+          }),
+        );
+      break;
     case "TRADE_PUBLIC_MARKETS": {
       if (!Object.hasOwn(marketRoutes, objectiveId))
         return rejection(state, "FINALE_ACTION_UNAVAILABLE");

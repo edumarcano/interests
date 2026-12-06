@@ -166,6 +166,8 @@ export function createProgress(
             ),
             quarters: [],
             financingInterestReceivedCents: cents(0),
+            lastCareerRaiseQuarter: null,
+            executiveCompanyGranted: false,
             publicMarketDisposals: [],
           },
         ];
