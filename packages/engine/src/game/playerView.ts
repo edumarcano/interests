@@ -1,10 +1,10 @@
 import {
   BUSINESS_CASH_POLICIES,
-  COMPLETION_ECONOMY_TARGETS,
   OBJECTIVE_COMMON_INSTRUCTIONS,
   OBJECTIVE_INSTRUCTIONS,
   OBJECTIVE_INSTRUCTIONS_VERSION,
   OBJECTIVE_TARGETS,
+  OPERATING_RULES,
   PUBLIC_MARKET_INSTRUMENT_IDS,
   PUBLIC_MARKET_INSTRUMENTS,
   PUBLIC_MARKET_TRADE_FEE_BPS,
@@ -25,6 +25,8 @@ import type {
   PropertyOfferView,
   PublicPlayerPositionView,
   RecurringOpportunityView,
+  SelfBusinessSettlementView,
+  SelfPropertySettlementView,
   SelfSettlementView,
   SharedRecurringAcquisitionView,
   TransactionId,
@@ -64,8 +66,11 @@ import {
 } from "../transactions/reservations.js";
 import { projectSharedRecurringAcquisition } from "../transactions/sharedRecurringAcquisition";
 import { currentAnnualLaborCompensation, getCareerOffers } from "./career";
+import { assetDisplayName, loanDisplayName } from "./displayNames";
+import { projectEconomicConditions } from "./economicConditions";
 import { projectPublicPosition } from "./publicPosition";
 import { getActiveSpotlightPlayerId, getSpotlightOrder } from "./round.js";
+import { projectSelfSettlement } from "./settlementReceipt";
 
 export interface PurePlayerSummary {
   readonly playerId: PlayerId;
@@ -74,6 +79,10 @@ export interface PurePlayerSummary {
 }
 
 export interface PureBusinessAssetView {
+  readonly displayName: string;
+  readonly pendingExpansionCents: number;
+  readonly pendingExpansionEffectiveQuarter: number | null;
+  readonly pendingExpansionAnnualProfitCents: number;
   readonly companyCashCents: number;
   readonly operatingArrearsCents: number;
   readonly equityValueCents: number;
@@ -93,6 +102,7 @@ export interface PureBusinessAssetView {
 }
 
 export interface PureLoanView {
+  readonly displayName: string;
   readonly amountDueCents: number;
   readonly pastDuePrincipalCents: number;
   readonly unpaidInterestCents: number;
@@ -298,7 +308,17 @@ export function projectPlayerGameState(
             expectedWorkPayCents = null;
           }
         }
+        const pendingProfit = asset.pendingAnnualProfitIncreaseCents ?? 0;
         ownedAssets.push({
+          displayName: assetDisplayName(state, asset),
+          pendingExpansionAnnualProfitCents: pendingProfit,
+          pendingExpansionCents:
+            pendingProfit *
+            OPERATING_RULES.businessGrowthCostPerAnnualProfitUnit,
+          pendingExpansionEffectiveQuarter:
+            pendingProfit > 0 && state.phase !== "finished"
+              ? state.currentQuarter + 1
+              : null,
           annualManagementCostCents: asset.annualManagementCostCents ?? 0,
           companyCashCents: asset.cashCents,
           operatingArrearsCents: asset.operatingArrearsCents,
@@ -343,6 +363,7 @@ export function projectPlayerGameState(
     const repaid =
       loan.outstandingPrincipalCents === 0 && loan.unpaidInterestCents === 0;
     selfLoans.push({
+      displayName: loanDisplayName(state, loan),
       id: loan.id,
       kind: loan.kind,
       role: company
@@ -393,60 +414,10 @@ export function projectPlayerGameState(
           : "current",
     });
   }
-  const latest = state.finance.lastSettlement;
-  const living = latest?.livingByPlayer[playerId];
-  const lastSettlement: SelfSettlementView | null =
-    latest && living
-      ? {
-          quarter: latest.quarter,
-          workCompensation: latest.businesses
-            .filter((b) => b.workCompensation?.playerId === playerId)
-            .map((b) => ({
-              assetId: b.assetId,
-              dueCents:
-                b.workCompensation!.currentDueCents +
-                b.workCompensation!.arrearsDueCents,
-              paidCents:
-                b.workCompensation!.currentPaidCents +
-                b.workCompensation!.arrearsPaidCents,
-              unpaidCents: b.workCompensation!.closingArrearsCents,
-            })),
-          businessDistributions: latest.businesses
-            .filter((b) => Object.hasOwn(b.distributionsByPlayer, playerId))
-            .map((b) => ({
-              assetId: b.assetId,
-              amountCents: b.distributionsByPlayer[playerId] ?? 0,
-            })),
-          livingDueCents: living.currentDueCents + living.arrearsDueCents,
-          livingPaidCents: living.currentPaidCents + living.arrearsPaidCents,
-          livingArrearsCents: living.closingArrearsCents,
-          loanPayments: latest.loanPayments
-            .filter(
-              (p) =>
-                p.borrowerPlayerId === playerId ||
-                p.lenderPlayerId === playerId ||
-                (p.borrowerAssetId !== undefined &&
-                  (state.finance.assetsById[p.borrowerAssetId]
-                    ?.ownershipByPlayerPpm[playerId] ?? 0) > 0),
-            )
-            .map((p) => ({
-              loanId: p.loanId,
-              role: p.borrowerAssetId
-                ? state.finance.loansById[p.loanId]?.kind === "asset-bank-loan"
-                  ? "asset-borrower"
-                  : "company-borrower"
-                : p.borrowerPlayerId === playerId
-                  ? "borrower"
-                  : "lender",
-              dueCents: p.dueCents,
-              paidCents: p.paidCents,
-              principalPaidCents: p.principalPaidCents,
-              interestPaidCents: p.interestPaidCents,
-              unpaidCents:
-                p.closingPastDuePrincipalCents + p.closingUnpaidInterestCents,
-            })),
-        }
-      : null;
+  const lastSettlement: SelfSettlementView | null = projectSelfSettlement(
+    state,
+    playerId,
+  );
 
   const progress = state.progress.byPlayer[playerId]!;
   const currentRecurring = state.finance.recurringByPlayer[playerId]!;
@@ -550,6 +521,7 @@ export function projectPlayerGameState(
           if (asset.kind !== "property") throw new Error("Expected property");
           return {
             id: asset.id,
+            displayName: assetDisplayName(state, asset),
             ownershipPpm: asset.ownershipByPlayerPpm[playerId]!,
             marketValueCents: asset.marketValueCents,
             scheduledQuarterlyRentCents: asset.scheduledQuarterlyRentCents,
@@ -566,6 +538,8 @@ export function projectPlayerGameState(
             ...OBJECTIVE_INSTRUCTIONS[objectiveId],
             ...OBJECTIVE_COMMON_INSTRUCTIONS,
           ],
+          summary: OBJECTIVE_INSTRUCTIONS[objectiveId][0] ?? "",
+          finaleSummary: OBJECTIVE_INSTRUCTIONS[objectiveId][1] ?? "",
           targets: { ...OBJECTIVE_TARGETS[objectiveId] },
         }),
       ),
@@ -799,14 +773,7 @@ export function projectPlayerGameState(
       state,
       playerId,
     ),
-    economicConditions: {
-      baseRateBps: state.economy.baseRateBps,
-      annualInflationBps:
-        COMPLETION_ECONOMY_TARGETS[state.economy.currentRegime]
-          .annualInflationBps,
-      creditEnvironment:
-        COMPLETION_ECONOMY_TARGETS[state.economy.currentRegime].credit,
-    },
+    economicConditions: projectEconomicConditions(state),
     result: state.result
       ? state.result.kind === "objective-victory"
         ? {

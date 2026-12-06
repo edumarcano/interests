@@ -10,9 +10,57 @@ import { FinanceDecimal } from "../finance/decimal";
 import { cents } from "../finance/money";
 import type {
   ObjectiveCheck,
+  ObjectiveCheckUnit,
   ObjectiveEvaluation,
   ObjectiveMeasurements,
 } from "./model";
+
+/** Display unit of each check's actual/target values; exhaustive by construction. */
+export const OBJECTIVE_CHECK_UNITS: Readonly<
+  Record<ObjectiveProgressCheckId, ObjectiveCheckUnit>
+> = Object.freeze({
+  "no-overdue-obligations": "boolean",
+  "performing-qualifying-company": "boolean",
+  "majority-control": "boolean",
+  "business-equity": "cents",
+  "actual-annual-company-profit": "cents",
+  "company-debt-to-enterprise-value": "bps",
+  "consecutive-positive-company-quarters": "count",
+  "qualifying-operating-company": "boolean",
+  "performing-property-portfolio": "boolean",
+  "attributable-property-value": "cents",
+  "property-equity": "cents",
+  "actual-annual-property-net-cashflow": "cents",
+  "property-ltv": "bps",
+  "material-controlled-properties": "count",
+  "nonlabor-cashflow-after-personal-debt": "cents",
+  "meaningful-income-sources": "count",
+  "income-categories": "count",
+  "liquid-reserves": "cents",
+  "largest-income-source": "bps",
+  "invested-equity": "cents",
+  "material-holdings": "count",
+  "productive-categories": "count",
+  "largest-invested-holding": "bps",
+  "actual-annual-investment-income": "cents",
+  "performing-financing-book": "cents",
+  "earned-received-financing-profit": "cents",
+  "distinct-material-funded-deals": "count",
+  "distinct-performing-borrowers": "count",
+  "liquid-capital": "cents",
+  "net-worth": "cents",
+  "seasoned-reference-bounded-gains": "cents",
+  "material-profitable-disposals": "count",
+  "disposal-category-or-counterparty-diversity": "boolean",
+  "executive-career-tier": "boolean",
+  "actual-annual-employment-income": "cents",
+  "productive-ownership-equity": "cents",
+  "actual-annual-nonsalary-income": "cents",
+  "actual-annual-recurring-surplus": "cents",
+  "material-productive-categories": "count",
+  "liabilities-to-assets": "bps",
+  "largest-holding-to-net-worth": "bps",
+});
 
 function sum(values: readonly number[]) {
   return cents(
@@ -28,6 +76,7 @@ const minimum = (
 ): ObjectiveCheck => ({
   id,
   label: OBJECTIVE_PROGRESS_LABELS[id],
+  unit: OBJECTIVE_CHECK_UNITS[id],
   actual,
   target,
   comparison: "minimum",
@@ -39,6 +88,7 @@ const required = (
 ): ObjectiveCheck => ({
   id,
   label: OBJECTIVE_PROGRESS_LABELS[id],
+  unit: OBJECTIVE_CHECK_UNITS[id],
   actual: met ? 1 : 0,
   target: 1,
   comparison: "required",
@@ -66,6 +116,7 @@ function maximumRatio(
   return {
     id,
     label: OBJECTIVE_PROGRESS_LABELS[id],
+    unit: OBJECTIVE_CHECK_UNITS[id],
     actual: Number.isSafeInteger(actual) ? actual : Number.MAX_SAFE_INTEGER,
     target,
     comparison: "maximum",

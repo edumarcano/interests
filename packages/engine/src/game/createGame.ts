@@ -156,6 +156,7 @@ export function createGame(input: CreateGameInput): GameState {
       assetsById[assetId] = {
         id: assetId,
         kind: "property",
+        displayName: "Starting rental property",
         marketKind: "residential",
         marketValueCents: cents(propertyFixture.marketValueCents),
         scheduledQuarterlyRentCents: cents(
@@ -179,6 +180,7 @@ export function createGame(input: CreateGameInput): GameState {
       assetsById[assetId] = {
         id: assetId,
         kind: "business",
+        displayName: "Starting company",
         cashPolicyId: "starting-company-v1",
         operatingModel: {
           kind: "revenue-cost-v1",
@@ -384,6 +386,7 @@ export function createGame(input: CreateGameInput): GameState {
       operatingRandom: createRandomState(`${input.seed}:operating-economy-v1`),
       currentRegime: STANDARD_V1_STARTING_REGIME,
       baseRateBps: basisPoints(STANDARD_V1_OPENING_BASE_RATE_BPS),
+      lastBaseRateChangeBps: 0,
       lastMarketUpdate: null,
     },
     random: setup.random,

@@ -216,6 +216,7 @@ export function applyCareerCommand(
         const asset: BusinessAsset = {
           id: generated.id,
           kind: "business",
+          displayName: "Executive ownership position",
           cashPolicyId: "retained-profit-v1",
           operatingModel: createManagedBusinessOperatingModel({
             ...EXECUTIVE_COMPANY_TERMS,

@@ -1,3 +1,4 @@
+import { RECURRING_CONTENT_TEMPLATES } from "@interests/rules";
 import type {
   AcquireRecurringCommand,
   AssetId,
@@ -45,8 +46,12 @@ function acquisitionAsset(
   terms: RecurringAcquisitionTerms,
   id: AssetId,
 ): Asset {
+  const displayName =
+    RECURRING_CONTENT_TEMPLATES.find((row) => row.id === terms.templateId)
+      ?.name ?? undefined;
   const common = {
     id,
+    ...(displayName ? { displayName } : {}),
     cashCents: cents(0),
     ownershipByPlayerPpm: {
       [terms.recipientPlayerId]: ownershipPpm(1_000_000),

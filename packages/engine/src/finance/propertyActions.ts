@@ -13,6 +13,7 @@ import type {
 } from "@interests/shared";
 import type { ActionResult } from "../game/actions";
 import { nextDeterministicId } from "../game/deterministicIds";
+import { assetDisplayName } from "../game/displayNames";
 import { advanceSpotlight, getActiveSpotlightPlayerId } from "../game/round";
 import type {
   AssetAcquisitionBasis,
@@ -299,6 +300,7 @@ export function propertyManagement(
       const cost = renovationCost(asset);
       return {
         assetId: asset.id,
+        displayName: assetDisplayName(state, asset),
         cashCents: asset.cashCents ?? 0,
         reserveTargetCents: asset.debtServiceReserveCents ?? 0,
         payoffCents,

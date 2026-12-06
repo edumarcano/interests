@@ -1277,6 +1277,16 @@ describe("Section 18: Match Round Orchestration Server Integration", () => {
         },
         lastSettlement: {
           ...summary,
+          cashSummaryByPlayer: {
+            ...summary.cashSummaryByPlayer,
+            [debtor]: {
+              ...summary.cashSummaryByPlayer[debtor]!,
+              newArrearsCents: cents(
+                (summary.cashSummaryByPlayer[debtor]?.newArrearsCents ?? 0) + 1,
+              ),
+              endingLivingArrearsCents: cents(past + 1),
+            },
+          },
           livingByPlayer: {
             ...summary.livingByPlayer,
             [debtor]: {

@@ -1105,6 +1105,13 @@ function assertEconomyState(state: GameState): void {
   }
 
   if (
+    !Number.isSafeInteger(economy.lastBaseRateChangeBps) ||
+    (state.lastSettledQuarter === 0 && economy.lastBaseRateChangeBps !== 0)
+  )
+    throw new Error(
+      "Game invariant failed: lastBaseRateChangeBps must be a safe integer, zero before any settlement",
+    );
+  if (
     state.lastSettledQuarter === 0 &&
     economy.baseRateBps !== STANDARD_V1_OPENING_BASE_RATE_BPS
   )

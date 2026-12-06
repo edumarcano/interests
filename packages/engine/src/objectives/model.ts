@@ -123,9 +123,11 @@ export interface ObjectiveMeasurements {
   readonly overdue: boolean;
   readonly evidenceGaps: readonly string[];
 }
+export type ObjectiveCheckUnit = "cents" | "bps" | "count" | "boolean";
 export interface ObjectiveCheck {
   readonly id: ObjectiveProgressCheckId;
   readonly label: string;
+  readonly unit: ObjectiveCheckUnit;
   readonly met: boolean;
   readonly actual: number;
   readonly target: number;

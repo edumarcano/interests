@@ -14,8 +14,10 @@ import type {
 import { nextDeterministicId } from "../game/deterministicIds";
 import { assertGameState } from "../invariants/assertGameState";
 import type {
+  FinanceState,
   GameState,
   Loan,
+  PropertyAsset,
   PublicMarketPortfolio,
 } from "../model/gameState";
 import { generateRecurringContent } from "../opportunities/recurring";
@@ -47,6 +49,8 @@ import {
   type LivingPaymentOutcome,
   type LoanObligation,
   type LoanPaymentOutcome,
+  type PlayerMarketRevaluationLine,
+  type PropertySettlementOutcome,
   type SettlementOutcome,
 } from "./obligations";
 import {
@@ -63,6 +67,18 @@ import {
 } from "./progress";
 import { calculatePropertyCashFlow } from "./property";
 import { planPropertySettlement } from "./propertySettlement";
+import {
+  summarizeMarketRevaluation,
+  summarizeSettlementCash,
+} from "./receipts";
+
+interface PropertySettlementDraft {
+  readonly assetId: AssetId;
+  readonly openingValueCents: Cents;
+  readonly debtServicePaidCents: Cents;
+  readonly distributionsByPlayer: Readonly<Record<PlayerId, Cents>>;
+  readonly basis: PropertyAsset;
+}
 
 export interface SettleQuarterRequest {
   readonly quarter: number;
@@ -233,6 +249,7 @@ export function applyQuarterSettlement(
     }
     const loansById: Record<LoanId, Loan> = { ...state.finance.loansById };
     const loanPayments: LoanPaymentOutcome[] = [];
+    const propertyDrafts: PropertySettlementDraft[] = [];
     for (const assetId of (
       Object.keys(state.finance.quarterStartBasis.propertiesById) as AssetId[]
     ).sort()) {
@@ -244,12 +261,29 @@ export function applyQuarterSettlement(
         for (const posting of plan.postings) planPosting(posting);
         Object.assign(loansById, plan.loansById);
         loanPayments.push(...plan.loanPayments);
+        propertyDrafts.push({
+          assetId,
+          openingValueCents: current.marketValueCents,
+          debtServicePaidCents: plan.debtServicePaidCents,
+          distributionsByPlayer: plan.distributionsByPlayer,
+          basis: asset,
+        });
         continue;
       }
       const allocations = allocateProportionalCents(
         calculatePropertyCashFlow(asset).netOperatingIncomeCents,
         asset.ownershipByPlayerPpm,
       );
+      propertyDrafts.push({
+        assetId,
+        openingValueCents:
+          current?.kind === "property"
+            ? current.marketValueCents
+            : asset.marketValueCents,
+        debtServicePaidCents: cents(0),
+        distributionsByPlayer: allocations,
+        basis: asset,
+      });
       for (const playerId of (Object.keys(allocations) as PlayerId[]).sort()) {
         inflow(
           playerId,
@@ -444,7 +478,54 @@ export function applyQuarterSettlement(
       "settlement",
       state.counters,
     );
+    const closingCashByPlayer = { ...balances };
+    const cashSummaryByPlayer = summarizeSettlementCash({
+      playerIds,
+      postings,
+      openingCashByPlayer: state.finance.cashByPlayer,
+      closingCashByPlayer,
+      livingByPlayer,
+    });
+    const marketRevaluationByPlayer = {} as Record<
+      PlayerId,
+      PlayerMarketRevaluationLine[]
+    >;
+    for (const playerId of playerIds)
+      marketRevaluationByPlayer[playerId] = summarizeMarketRevaluation({
+        playerId,
+        postings,
+        opening: required(state.finance.publicMarketsByPlayer[playerId]),
+        closing: required(revaluedMarketsByPlayer[playerId]),
+        returnBpsByInstrument: marketUpdate.returnBpsByInstrument,
+      });
+    const buildPropertySettlements = (
+      finalAssets: FinanceState["assetsById"],
+    ): PropertySettlementOutcome[] =>
+      propertyDrafts.map((draft) => {
+        const flow = calculatePropertyCashFlow(draft.basis);
+        const ending = finalAssets[draft.assetId];
+        const endingValueCents =
+          ending?.kind === "property"
+            ? ending.marketValueCents
+            : draft.openingValueCents;
+        return {
+          assetId: draft.assetId,
+          scheduledRentCents: flow.scheduledRentCents,
+          collectedRentCents: flow.effectiveRentCents,
+          occupancyBps: draft.basis.occupancyBps,
+          operatingExpensesCents: flow.operatingExpensesCents,
+          debtServicePaidCents: draft.debtServicePaidCents,
+          netCashFlowCents:
+            flow.netOperatingIncomeCents - draft.debtServicePaidCents,
+          valueChangeCents: endingValueCents - draft.openingValueCents,
+          endingValueCents,
+          distributionsByPlayer: draft.distributionsByPlayer,
+        };
+      });
     const settlementOutcome: SettlementOutcome = {
+      cashSummaryByPlayer,
+      marketRevaluationByPlayer,
+      propertySettlements: [],
       businesses,
       settlementId,
       quarter,
@@ -595,6 +676,10 @@ export function applyQuarterSettlement(
       }
     }
 
+    const finalOutcome: SettlementOutcome = {
+      ...settlementOutcome,
+      propertySettlements: buildPropertySettlements(assetsById),
+    };
     const operatingState: GameState = {
       ...state,
       progress,
@@ -610,7 +695,7 @@ export function applyQuarterSettlement(
         assetsById,
         recurringByPlayer: nextRecurring,
         livingArrearsByPlayer,
-        lastSettlement: settlementOutcome,
+        lastSettlement: finalOutcome,
         publicMarketsByPlayer: revaluedMarketsByPlayer,
         // All upcoming-quarter preparation, including content/economy adapters, belongs behind this boundary.
         quarterStartBasis: endsAtSafetyLimit
@@ -627,6 +712,7 @@ export function applyQuarterSettlement(
       economy: {
         currentRegime: marketUpdate.nextRegime,
         baseRateBps: nextBaseRateBps,
+        lastBaseRateChangeBps: nextBaseRateBps - state.economy.baseRateBps,
         operatingRandom: nextOperatingRandom,
         lastMarketUpdate: {
           quarter,
@@ -657,7 +743,7 @@ export function applyQuarterSettlement(
       ok: true,
       state: nextState,
       settlementId,
-      settlementOutcome,
+      settlementOutcome: finalOutcome,
       journalEntries,
     };
   } catch (error) {
