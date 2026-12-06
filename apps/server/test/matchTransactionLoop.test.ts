@@ -346,7 +346,7 @@ describe("M7 transaction server loop", () => {
       commandId: randomUUID(),
       expectedRevision: proposal.revision,
       command: {
-        type: "CANCEL_ACTIVE_TRANSACTION",
+        type: "CANCEL_TRANSACTION",
         transactionId: proposal.businessCapital!.id,
       },
     });

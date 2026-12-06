@@ -149,6 +149,12 @@ export function runFinanceScenario(name: FinanceScenarioName) {
   const command = (actor: PlayerId, payload: WirePlayerCommand) => {
     const before = state;
     const result = applyPlayerCommand(state, actor, payload);
+    if (
+      !result.ok &&
+      (result.code === "CAPITAL_ALREADY_CONFIRMED" ||
+        result.code === "PROPERTY_ALREADY_CONFIRMED")
+    )
+      return;
     if (!result.ok) throw new Error(`${name}: ${payload.type}: ${result.code}`);
     state = result.state;
     journal.push(...result.journalEntries);
@@ -224,8 +230,8 @@ export function runFinanceScenario(name: FinanceScenarioName) {
       expectedTermsRevision: selected.termsRevision,
     };
     for (const player of [seller, buyer, lender])
-      command(player, { type: "CONFIRM_BUSINESS_CAPITAL", ...binding });
-    command(seller, { type: "CLOSE_BUSINESS_CAPITAL", ...binding });
+      command(player, { type: "CONFIRM_TRANSACTION", ...binding });
+    command(seller, { type: "CLOSE_TRANSACTION", ...binding });
   } else if (name === "living-shortfall") {
     state = {
       ...state,

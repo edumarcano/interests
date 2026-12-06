@@ -118,12 +118,7 @@ test("ordinary four-client co-purchase funds a bank mortgage and reaches unanimo
     await expect(
       outsider.getByTestId("property-acquisition-panel"),
     ).toHaveCount(0);
-    await panel
-      .getByRole("button", {
-        name: "Confirm exact purchase terms",
-        exact: true,
-      })
-      .click();
+    await expect(panel).toContainText("confirmed (initiator)");
     await expect(
       panel.getByRole("button", {
         name: "Close shared property purchase",
@@ -206,19 +201,13 @@ test("ordinary four-client co-purchase funds a bank mortgage and reaches unanimo
       .getByRole("button", { name: "Propose joint sale", exact: true })
       .click();
     const sale = saleLead.getByTestId("joint-property-panel");
-    await sale
-      .getByRole("button", {
-        name: "Confirm exact property terms",
-        exact: true,
-      })
-      .click();
     const saleLeadView = await view(saleLead);
     const saleLeadName = saleLeadView.players.find(
       (player) => player.playerId === saleLeadView.self.playerId,
     )!.nickname;
     const saleLeadStake = saleLead === lead ? 60 : 40;
     await expect(salePartner.getByTestId("joint-property-panel")).toContainText(
-      `${saleLeadName} (${saleLeadStake}%): confirmed`,
+      `${saleLeadName} (${saleLeadStake}%): confirmed (initiator)`,
     );
     await salePartner
       .getByTestId("joint-property-panel")

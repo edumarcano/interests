@@ -1,6 +1,7 @@
 import { RECURRING_CONTENT_TEMPLATES } from "@interests/rules";
 import {
   asPlayerId,
+  type ConsentTransactionCommand,
   type PlayerId,
   type SharedRecurringAcquisitionCommand,
   type SharedRecurringAcquisitionTerms,
@@ -9,6 +10,7 @@ import {
 import { calculatePlayerLoanSchedule } from "../finance/amortization";
 import type { ActionErrorCode, ActionResult } from "../game/actions";
 import { nextDeterministicId } from "../game/deterministicIds";
+import type { EconomicActionFinalizer } from "../game/finalization";
 import {
   cancelActiveTransactionAndAdvanceSpotlight,
   getActiveSpotlightPlayerId,
@@ -18,9 +20,27 @@ import type { GameState } from "../model/gameState";
 import {
   acquireRecurringOpportunity,
   getRecurringAcquisitionQuotes,
+  type RecurringAcquisitionRealizedFacts,
 } from "../opportunities/recurringPurchase";
 import { borrowerHasArrears } from "./businessLoanOffers";
+import {
+  allParticipantsConfirmed,
+  gateConsent,
+  initiatorConfirmed,
+  isInitiator,
+  recordConfirmation,
+  removeConfirmation,
+} from "./consent";
 import type { SharedRecurringAcquisitionTransaction } from "./model";
+
+function sharedLeadConfirmable(
+  state: GameState,
+  tx: SharedRecurringAcquisitionTransaction,
+) {
+  return (
+    tx.terms.leadCashCents <= (state.finance.cashByPlayer[tx.leadPlayerId] ?? 0)
+  );
+}
 
 function quoteSharedAcquisition(
   state: GameState,
@@ -231,16 +251,23 @@ export function applySharedRecurringAcquisitionCommand(
     const { id, counters } = nextDeterministicId("transaction", state.counters);
     const quote = quoteSharedAcquisition(state, actor, command.terms, id);
     if (!quote) return reject("INVALID_PROPERTY_TERMS");
+    const drafted: SharedRecurringAcquisitionTransaction = {
+      kind: "shared-recurring-acquisition",
+      id,
+      leadPlayerId: actor,
+      createdQuarter: state.currentQuarter,
+      termsRevision: 1,
+      terms: normalizeTerms(command.terms),
+      quote,
+      confirmedPlayerIds: [],
+    };
     return save(
       {
-        kind: "shared-recurring-acquisition",
-        id,
-        leadPlayerId: actor,
-        createdQuarter: state.currentQuarter,
-        termsRevision: 1,
-        terms: normalizeTerms(command.terms),
-        quote,
-        confirmedPlayerIds: [],
+        ...drafted,
+        confirmedPlayerIds: initiatorConfirmed(
+          actor,
+          sharedLeadConfirmable(state, drafted),
+        ),
       },
       counters,
     );
@@ -264,37 +291,92 @@ export function applySharedRecurringAcquisitionCommand(
         return reject("INVALID_PROPERTY_TERMS");
       const quote = quoteSharedAcquisition(state, actor, command.terms, tx.id);
       if (!quote) return reject("INVALID_PROPERTY_TERMS");
-      return save({
+      const revised: SharedRecurringAcquisitionTransaction = {
         ...tx,
         terms: normalizeTerms(command.terms),
         quote,
         termsRevision: tx.termsRevision + 1,
         confirmedPlayerIds: [],
+      };
+      return save({
+        ...revised,
+        confirmedPlayerIds: initiatorConfirmed(
+          actor,
+          sharedLeadConfirmable(state, revised),
+        ),
       });
     }
-    case "CANCEL_SHARED_RECURRING_ACQUISITION":
+  }
+}
+
+export function applySharedRecurringConsent(
+  state: GameState,
+  actor: PlayerId,
+  command: ConsentTransactionCommand,
+  finalize?: EconomicActionFinalizer<RecurringAcquisitionRealizedFacts>,
+): ActionResult {
+  const reject = (code: ActionErrorCode): ActionResult => ({
+    ok: false,
+    state,
+    code,
+    journalEntries: [],
+  });
+  if (!state.players[actor]) return reject("UNKNOWN_PLAYER");
+  if (state.phase !== "ready-for-first-round") return reject("WRONG_PHASE");
+  if (state.round?.stage !== "spotlight") return reject("WRONG_ROUND_STAGE");
+  if (state.revision >= Number.MAX_SAFE_INTEGER)
+    return reject("COUNTER_EXHAUSTED");
+  const tx = state.activeTransaction;
+  if (tx?.kind !== "shared-recurring-acquisition")
+    return reject("TRANSACTION_PARTICIPANT_REQUIRED");
+  const lead = isInitiator(actor, tx.leadPlayerId);
+  const gate = gateConsent(
+    lead || actor === tx.terms.partnerPlayerId,
+    tx,
+    command,
+    command.type !== "CANCEL_TRANSACTION",
+  );
+  if (gate) return reject(gate);
+  const save = (nextTx: SharedRecurringAcquisitionTransaction) => {
+    const next = {
+      ...state,
+      activeTransaction: nextTx,
+      revision: state.revision + 1,
+    };
+    assertGameState(next);
+    return { ok: true, state: next, journalEntries: [] } as const;
+  };
+  switch (command.type) {
+    case "CANCEL_TRANSACTION":
       return lead
         ? cancelActiveTransactionAndAdvanceSpotlight(state, actor, tx.id)
         : reject("NOT_ACTIVE_SPOTLIGHT");
-    case "WITHDRAW_SHARED_RECURRING_ACQUISITION":
-      if (!tx.confirmedPlayerIds.includes(actor))
-        return reject("PROPERTY_NOT_CONFIRMED");
-      return save({
-        ...tx,
-        confirmedPlayerIds: tx.confirmedPlayerIds.filter((id) => id !== actor),
-      });
-    case "CONFIRM_SHARED_RECURRING_ACQUISITION":
-      if (tx.confirmedPlayerIds.includes(actor))
-        return reject("PROPERTY_ALREADY_CONFIRMED");
+    case "WITHDRAW_TRANSACTION": {
+      const confirmedPlayerIds = removeConfirmation(
+        tx.confirmedPlayerIds,
+        actor,
+      );
+      if (!confirmedPlayerIds) return reject("PROPERTY_NOT_CONFIRMED");
+      return save({ ...tx, confirmedPlayerIds });
+    }
+    case "CONFIRM_TRANSACTION": {
+      const confirmedPlayerIds = recordConfirmation(
+        tx.confirmedPlayerIds,
+        actor,
+      );
+      if (!confirmedPlayerIds) return reject("PROPERTY_ALREADY_CONFIRMED");
       if (state.finance.cashByPlayer[actor]! < contribution(tx, actor))
         return reject("INSUFFICIENT_AVAILABLE_CASH");
-      return save({
-        ...tx,
-        confirmedPlayerIds: [...tx.confirmedPlayerIds, actor],
-      });
-    case "CLOSE_SHARED_RECURRING_ACQUISITION": {
+      return save({ ...tx, confirmedPlayerIds });
+    }
+    case "CLOSE_TRANSACTION": {
       if (!lead) return reject("NOT_ACTIVE_SPOTLIGHT");
-      if (tx.confirmedPlayerIds.length !== 2)
+      if (
+        !allParticipantsConfirmed(
+          [tx.leadPlayerId, asPlayerId(tx.terms.partnerPlayerId)],
+          tx.confirmedPlayerIds,
+        )
+      )
         return reject("PROPERTY_CONFIRMATIONS_REQUIRED");
       const quote = quoteSharedAcquisition(state, actor, tx.terms, tx.id);
       if (!quote || JSON.stringify(quote) !== JSON.stringify(tx.quote))
@@ -307,7 +389,7 @@ export function applySharedRecurringAcquisitionCommand(
           opportunityId: tx.terms.opportunityId,
           quoteId: tx.quote.id,
         },
-        undefined,
+        finalize ? (input) => finalize({ ...input, before: state }) : undefined,
         {
           transactionId: tx.id,
           leadCashCents: tx.terms.leadCashCents,

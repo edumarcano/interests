@@ -1622,16 +1622,16 @@ describe("Section 18: Match Round Orchestration Server Integration", () => {
     expect(other.hasActiveTransaction).toBe(true);
     const deal = own.jointProperty!;
     const confirm = {
-      type: "CONFIRM_JOINT_PROPERTY",
+      type: "CONFIRM_TRANSACTION",
       transactionId: deal.id,
       expectedTermsRevision: 1,
     };
     expect((await command(2, confirm, 6)).ok).toBe(false);
-    expect((await command(0, confirm, 6)).ok).toBe(true);
+    expect((await command(0, confirm, 6)).ok).toBe(false);
     const id = randomUUID();
-    const ack = await command(1, confirm, 7, id);
+    const ack = await command(1, confirm, 6, id);
     expect(ack.ok).toBe(true);
-    expect(await command(1, confirm, 7, id)).toEqual(ack);
+    expect(await command(1, confirm, 6, id)).toEqual(ack);
     const pending = matchRepo.findMatchById(matchId as MatchId)!.match
       .snapshotJson;
     const loaded = JSON.parse(pending) as GameState;
@@ -1662,14 +1662,14 @@ describe("Section 18: Match Round Orchestration Server Integration", () => {
       matchId,
     );
     const close = {
-      type: "CLOSE_JOINT_PROPERTY",
+      type: "CLOSE_TRANSACTION",
       transactionId: deal.id,
       expectedTermsRevision: 1,
     };
     const closeId = randomUUID();
-    const closed = await command(0, close, 8, closeId);
+    const closed = await command(0, close, 7, closeId);
     expect(closed.ok).toBe(true);
-    expect(await command(0, close, 8, closeId)).toEqual(closed);
+    expect(await command(0, close, 7, closeId)).toEqual(closed);
     const snapshot = JSON.parse(
       matchRepo.findMatchById(matchId as MatchId)!.match.snapshotJson,
     ) as GameState;

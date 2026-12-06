@@ -32,6 +32,8 @@ import {
   acquireRecurringOpportunity,
   type RecurringAcquisitionRealizedFacts,
 } from "../opportunities/recurringPurchase";
+import { applyBusinessCapitalConsent } from "../transactions/businessCapital";
+import { applySharedRecurringConsent } from "../transactions/sharedRecurringAcquisition";
 import { evaluateObjective } from "./evaluate";
 import { measurePlayerObjectives } from "./measurements";
 import type { ObjectiveMeasurements } from "./model";
@@ -328,6 +330,7 @@ const economicActionKeys: Readonly<
     "ownerContributionCents",
   ],
   TRADE_PUBLIC_MARKETS: ["type", "trades"],
+  CLOSE_TRANSACTION: ["type", "transactionId", "expectedTermsRevision"],
 };
 
 function pursueEconomicFinale(
@@ -420,6 +423,32 @@ function pursueEconomicFinale(
           (input) => finalizeObjectiveAction(input, expansionRoute),
         );
       break;
+    case "CLOSE_TRANSACTION": {
+      const tx = state.activeTransaction;
+      if (!tx) return rejection(state, "NO_ACTIVE_TRANSACTION");
+      if (
+        tx.kind === "shared-recurring-acquisition" &&
+        Object.hasOwn(acquisitionRoutes, objectiveId)
+      ) {
+        const accepts =
+          acquisitionRoutes[objectiveId as keyof typeof acquisitionRoutes];
+        return applySharedRecurringConsent(state, actor, action, (input) =>
+          finalizeObjectiveAction(
+            { ...input, before: state },
+            { objectiveId, qualifies: ({ facts }) => accepts(facts) },
+          ),
+        );
+      }
+      if (
+        tx.kind === "business-capital" &&
+        tx.terms.kind === "company-expansion" &&
+        objectiveId === "founder"
+      )
+        return applyBusinessCapitalConsent(state, actor, action, (input) =>
+          finalizeObjectiveAction(input, expansionRoute),
+        );
+      return rejection(state, "FINALE_ACTION_UNAVAILABLE");
+    }
     case "TRADE_PUBLIC_MARKETS": {
       if (!Object.hasOwn(marketRoutes, objectiveId))
         return rejection(state, "FINALE_ACTION_UNAVAILABLE");

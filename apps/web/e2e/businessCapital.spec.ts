@@ -236,12 +236,10 @@ for (const mode of ["cash", "financed", "auction", "equity"] as const) {
           await expect(invitation(rival.page)).toContainText(
             `Business ${assetId}`,
           );
+          await expect(sellerPanel).toContainText("Confirmed (initiator).");
+          await expect(sellerPanel).toContainText("1 of 2 confirmed");
           await invitation(rival.page)
             .getByRole("button", { name: "Confirm selected investment" })
-            .click();
-          await expect(sellerPanel).toContainText("1 of 2 confirmed");
-          await sellerPanel
-            .getByRole("button", { name: "Confirm these terms" })
             .click();
           await expect(sellerPanel).toContainText("2 of 2 confirmed");
           await server.restart();
@@ -325,16 +323,12 @@ for (const mode of ["cash", "financed", "auction", "equity"] as const) {
           await selectedPanel
             .getByRole("button", { name: "Confirm selected financing" })
             .click();
-          await expect(sellerPanel).toContainText("1 of 3 confirmed");
+          await expect(sellerPanel).toContainText("2 of 3 confirmed");
         }
 
+        if (!financed)
+          await expect(sellerPanel).toContainText("Confirmed (initiator).");
         await buyerPanel
-          .getByRole("button", { name: "Confirm these terms" })
-          .click();
-        await expect(sellerPanel).toContainText(
-          financed ? "2 of 3 confirmed" : "1 of 2 confirmed",
-        );
-        await sellerPanel
           .getByRole("button", { name: "Confirm these terms" })
           .click();
         await expect(sellerPanel).toContainText(

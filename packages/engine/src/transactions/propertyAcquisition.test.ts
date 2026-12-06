@@ -1,6 +1,6 @@
 import {
   asPlayerId,
-  type PropertyAcquisitionCommand,
+  type ConsentTransactionCommand,
   type PropertyAcquisitionTerms,
 } from "@interests/shared";
 import { describe, expect, it } from "vitest";
@@ -26,6 +26,12 @@ function accepted(
   command: Parameters<typeof applyPlayerCommand>[2],
 ): GameState {
   const result = applyPlayerCommand(state, actor, command);
+  if (
+    !result.ok &&
+    (result.code === "PROPERTY_ALREADY_CONFIRMED" ||
+      result.code === "CAPITAL_ALREADY_CONFIRMED")
+  )
+    return state;
   expect(result.ok, result.ok ? undefined : result.code).toBe(true);
   if (!result.ok) throw new Error(result.code);
   assertGameState(result.state);
@@ -63,11 +69,8 @@ function tx(state: GameState) {
 }
 function bound(
   state: GameState,
-  type: Exclude<
-    PropertyAcquisitionCommand["type"],
-    "OPEN_PROPERTY_ACQUISITION" | "REVISE_PROPERTY_ACQUISITION"
-  >,
-): PropertyAcquisitionCommand {
+  type: ConsentTransactionCommand["type"],
+): ConsentTransactionCommand {
   return {
     type,
     transactionId: tx(state).id,
@@ -102,7 +105,7 @@ function open(state: GameState, input = terms(state)): GameState {
 }
 function confirm(state: GameState): GameState {
   for (const id of [a, b])
-    state = accepted(state, id, bound(state, "CONFIRM_PROPERTY_ACQUISITION"));
+    state = accepted(state, id, bound(state, "CONFIRM_TRANSACTION"));
   return state;
 }
 function asset(state: GameState): PropertyAsset {
@@ -123,14 +126,14 @@ describe("shared catalogue property acquisition", () => {
     ] as const)
       expect(
         applyPlayerCommand(state, c, {
-          type: "CONFIRM_PROPERTY_ACQUISITION",
+          type: "CONFIRM_TRANSACTION",
           transactionId,
           expectedTermsRevision,
         }),
       ).toEqual({
         ok: false,
         state,
-        code: "PROPERTY_OWNER_REQUIRED",
+        code: "TRANSACTION_PARTICIPANT_REQUIRED",
         journalEntries: [],
       });
   });
@@ -142,21 +145,21 @@ describe("shared catalogue property acquisition", () => {
       let state = open(initial, input),
         deal = tx(state);
       expect(state.finance).toBe(initial.finance);
-      state = accepted(state, a, bound(state, "CONFIRM_PROPERTY_ACQUISITION"));
+      state = accepted(state, a, bound(state, "CONFIRM_TRANSACTION"));
       expect(getReservedCashCents(state, a)).toBe(1_000_000);
       expect(getReservedCashCents(state, b)).toBe(0);
       const unconfirmed = applyPlayerCommand(
         state,
         a,
-        bound(state, "CLOSE_PROPERTY_ACQUISITION"),
+        bound(state, "CLOSE_TRANSACTION"),
       );
       expect(unconfirmed).toMatchObject({
         ok: false,
         state,
         journalEntries: [],
       });
-      state = accepted(state, b, bound(state, "CONFIRM_PROPERTY_ACQUISITION"));
-      const closeCommand = bound(state, "CLOSE_PROPERTY_ACQUISITION");
+      state = accepted(state, b, bound(state, "CONFIRM_TRANSACTION"));
+      const closeCommand = bound(state, "CLOSE_TRANSACTION");
       const result = applyPlayerCommand(state, a, closeCommand);
       expect(result.ok).toBe(true);
       if (!result.ok) return;
@@ -238,8 +241,8 @@ describe("shared catalogue property acquisition", () => {
   );
   it("binds consent to revisions, allows off-spotlight confirmation/withdrawal and clears all holds on revise/cancel", () => {
     let state = confirm(open(ready()));
-    const old = bound(state, "CLOSE_PROPERTY_ACQUISITION");
-    state = accepted(state, b, bound(state, "WITHDRAW_PROPERTY_ACQUISITION"));
+    const old = bound(state, "CLOSE_TRANSACTION");
+    state = accepted(state, b, bound(state, "WITHDRAW_TRANSACTION"));
     expect(getReservedCashCents(state, b)).toBe(0);
     state = accepted(state, a, {
       type: "REVISE_PROPERTY_ACQUISITION",
@@ -247,14 +250,14 @@ describe("shared catalogue property acquisition", () => {
       expectedTermsRevision: 1,
       terms: terms(state, false),
     });
-    expect(tx(state).confirmedPlayerIds).toEqual([]);
-    expect(getReservedCashCents(state, a)).toBe(0);
+    expect(tx(state).confirmedPlayerIds).toEqual([a]);
+    expect(getReservedCashCents(state, a)).toBe(1_000_000);
     expect(applyPlayerCommand(state, a, old)).toMatchObject({
       ok: false,
       code: "STALE_TERMS_REVISION",
       state,
     });
-    state = accepted(state, a, bound(state, "CANCEL_PROPERTY_ACQUISITION"));
+    state = accepted(state, a, bound(state, "CANCEL_TRANSACTION"));
     expect(state.activeTransaction).toBeNull();
     expect(state.round?.spotlightsCompleted).toBe(1);
   });
@@ -342,11 +345,7 @@ describe("shared catalogue property acquisition", () => {
     };
     const proposed = open(poorPartner);
     expect(
-      applyPlayerCommand(
-        proposed,
-        b,
-        bound(proposed, "CONFIRM_PROPERTY_ACQUISITION"),
-      ),
+      applyPlayerCommand(proposed, b, bound(proposed, "CONFIRM_TRANSACTION")),
     ).toMatchObject({
       ok: false,
       code: "INSUFFICIENT_AVAILABLE_CASH",
@@ -389,22 +388,14 @@ describe("shared catalogue property acquisition", () => {
       ),
     });
     expect(
-      applyPlayerCommand(
-        changed,
-        c,
-        bound(changed, "CONFIRM_PROPERTY_ACQUISITION"),
-      ),
+      applyPlayerCommand(changed, c, bound(changed, "CONFIRM_TRANSACTION")),
     ).toMatchObject({
       ok: false,
-      code: "PROPERTY_OWNER_REQUIRED",
+      code: "TRANSACTION_PARTICIPANT_REQUIRED",
       state: changed,
     });
     expect(
-      applyPlayerCommand(
-        changed,
-        a,
-        bound(changed, "CLOSE_PROPERTY_ACQUISITION"),
-      ),
+      applyPlayerCommand(changed, a, bound(changed, "CLOSE_TRANSACTION")),
     ).toMatchObject({
       ok: false,
       code: "PROPERTY_QUOTE_CHANGED",
@@ -413,7 +404,7 @@ describe("shared catalogue property acquisition", () => {
     });
     expect(
       getReservedCashCents(
-        accepted(changed, a, bound(changed, "WITHDRAW_PROPERTY_ACQUISITION")),
+        accepted(changed, a, bound(changed, "WITHDRAW_TRANSACTION")),
         a,
       ),
     ).toBe(0);
@@ -422,11 +413,7 @@ describe("shared catalogue property acquisition", () => {
       counters: { ...original.counters, journal: Number.MAX_SAFE_INTEGER - 1 },
     };
     expect(
-      applyPlayerCommand(
-        overflow,
-        a,
-        bound(overflow, "CLOSE_PROPERTY_ACQUISITION"),
-      ),
+      applyPlayerCommand(overflow, a, bound(overflow, "CLOSE_TRANSACTION")),
     ).toMatchObject({ ok: false, state: overflow, journalEntries: [] });
     const corrupt = JSON.parse(JSON.stringify(original)) as GameState;
     if (corrupt.activeTransaction?.kind !== "property-acquisition")
@@ -481,16 +468,8 @@ describe("shared catalogue property acquisition", () => {
         if (proposed.ok) {
           state = proposed.state;
           for (const id of [lead, partner])
-            state = accepted(
-              state,
-              id,
-              bound(state, "CONFIRM_PROPERTY_ACQUISITION"),
-            );
-          state = accepted(
-            state,
-            lead,
-            bound(state, "CLOSE_PROPERTY_ACQUISITION"),
-          );
+            state = accepted(state, id, bound(state, "CONFIRM_TRANSACTION"));
+          state = accepted(state, lead, bound(state, "CLOSE_TRANSACTION"));
           while (getActiveSpotlightPlayerId(state) !== lead) {
             if (state.round?.stage === "round-start")
               state = accepted(state, a, { type: "BEGIN_ROUND" });

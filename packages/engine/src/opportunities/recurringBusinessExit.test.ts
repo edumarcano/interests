@@ -225,11 +225,10 @@ describe("ordinary matched recurring business exits", () => {
         .reduce((sum, entry) => sum + entry.amountCents, 0),
     ).toBe(quote.bankPayoffCents);
     expect(
-      closed.state.progress.byPlayer[seller]!.disposals.at(-1),
+      closed.state.progress.byPlayer[seller]!.disposalEvidence?.at(-1),
     ).toMatchObject({
-      counterpartyPlayerId: null,
+      counterparty: { kind: "non-player" },
       soldQuarter: 2,
-      proceedsCents: quote.sellerNetCents,
     });
     const originalBasis =
       state.progress.byPlayer[seller]!.assetsById[asset.id]!;

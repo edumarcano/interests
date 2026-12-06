@@ -358,7 +358,9 @@ export function BusinessCapitalPanel({
             {tx.confirmedPlayerIds.length} of {tx.participantIds.length}{" "}
             confirmed.{" "}
             {confirmed
-              ? "You confirmed these terms."
+              ? tx.initiatorPlayerId === ownId
+                ? "Confirmed (initiator)."
+                : "You confirmed these terms."
               : "You have not confirmed."}
           </p>
           <button
@@ -368,8 +370,8 @@ export function BusinessCapitalPanel({
             onClick={() =>
               void send({
                 type: confirmed
-                  ? "WITHDRAW_BUSINESS_CAPITAL"
-                  : "CONFIRM_BUSINESS_CAPITAL",
+                  ? "WITHDRAW_TRANSACTION"
+                  : "CONFIRM_TRANSACTION",
                 ...binding,
               })
             }
@@ -383,7 +385,7 @@ export function BusinessCapitalPanel({
                 className="btn-primary"
                 disabled={disabled || !canClose}
                 onClick={() =>
-                  void send({ type: "CLOSE_BUSINESS_CAPITAL", ...binding })
+                  void send({ type: "CLOSE_TRANSACTION", ...binding })
                 }
               >
                 Close business deal
@@ -394,7 +396,7 @@ export function BusinessCapitalPanel({
                 disabled={disabled}
                 onClick={() =>
                   void send({
-                    type: "CANCEL_ACTIVE_TRANSACTION",
+                    type: "CANCEL_TRANSACTION",
                     transactionId: tx.id,
                   })
                 }

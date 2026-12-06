@@ -74,12 +74,7 @@ test("synthetic shared property requires both owners and survives restart before
     expect((await view(pages[2]!)).jointProperty).toBeNull();
     expect((await view(pages[2]!)).hasActiveTransaction).toBe(true);
     await expect(host.getByTestId("pass-spotlight-btn")).toHaveCount(0);
-    await proposal
-      .getByRole("button", {
-        name: "Confirm exact property terms",
-        exact: true,
-      })
-      .click();
+    await expect(proposal).toContainText("confirmed (initiator)");
     await expect(
       proposal.getByRole("button", {
         name: "Close shared property agreement",

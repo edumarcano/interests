@@ -66,7 +66,7 @@ export function previewPublicMarketTrade(
     const quoted: PublicMarketTradePreview["trades"][number][] = [];
     let fees = new FinanceDecimal(0);
     let impact = new FinanceDecimal(0);
-    let gains = new FinanceDecimal(progress.realizedGainsCents);
+    let gains = new FinanceDecimal(0);
     const resultingPortfolio = { ...portfolio };
     for (const instrumentId of PUBLIC_MARKET_INSTRUMENT_IDS) {
       const leg = trades.find((trade) => trade.instrumentId === instrumentId);
@@ -255,13 +255,11 @@ export function tradePublicMarketsAndAdvanceSpotlight(
     ]),
   ) as NonNullable<typeof progress.publicMarketExposure>;
   const exposure = { ...publicMarketExposure };
-  let gain = new FinanceDecimal(progress.realizedGainsCents);
   for (const leg of quote.trades) {
     if (!isPublicMarketInstrumentId(leg.instrumentId))
       throw new Error("Invalid quoted instrument");
     portfolio[leg.instrumentId] = cents(leg.resultingValueCents);
     publicMarketBasis[leg.instrumentId] = cents(leg.resultingBasisCents);
-    gain = gain.plus(leg.realizedGainCents);
     const slices = exposure[leg.instrumentId];
     if (leg.buyCents > 0)
       exposure[leg.instrumentId] = [
@@ -344,7 +342,6 @@ export function tradePublicMarketsAndAdvanceSpotlight(
           publicMarketExposure: exposure,
           disposalEvidence,
           publicMarketDisposals,
-          realizedGainsCents: cents(safeInteger(gain)),
         },
       },
     },

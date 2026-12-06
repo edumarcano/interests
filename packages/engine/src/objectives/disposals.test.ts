@@ -32,6 +32,12 @@ const actor = ids[0]!;
 const broad = "broad-market-fund";
 function send(state: GameState, player: PlayerId, command: WirePlayerCommand) {
   const result = applyPlayerCommand(state, player, command);
+  if (
+    !result.ok &&
+    (result.code === "CAPITAL_ALREADY_CONFIRMED" ||
+      result.code === "PROPERTY_ALREADY_CONFIRMED")
+  )
+    return state;
   if (!result.ok) throw new Error(`${command.type}: ${result.code}`);
   assertGameState(result.state);
   return result.state;
@@ -97,8 +103,8 @@ function capitalSale(
     expectedTermsRevision: tx.termsRevision,
   };
   for (const id of [seller, buyer])
-    state = send(state, id, { type: "CONFIRM_BUSINESS_CAPITAL", ...binding });
-  return send(state, seller, { type: "CLOSE_BUSINESS_CAPITAL", ...binding });
+    state = send(state, id, { type: "CONFIRM_TRANSACTION", ...binding });
+  return send(state, seller, { type: "CLOSE_TRANSACTION", ...binding });
 }
 function companyFixture() {
   const state = setup();
@@ -281,8 +287,8 @@ it("bounds cheaply negotiated primary ownership without changing the contributed
     expectedTermsRevision: transaction.termsRevision,
   };
   for (const id of [f.owner, f.buyer])
-    state = send(state, id, { type: "CONFIRM_BUSINESS_CAPITAL", ...binding });
-  state = send(state, f.owner, { type: "CLOSE_BUSINESS_CAPITAL", ...binding });
+    state = send(state, id, { type: "CONFIRM_TRANSACTION", ...binding });
+  state = send(state, f.owner, { type: "CLOSE_TRANSACTION", ...binding });
   const basis = state.progress.byPlayer[f.buyer]!.assetsById[f.asset.id]!;
   expect(basis.costCents).toBe(100);
   expect(basis.objectiveCostFloorCents).toBe(
@@ -486,7 +492,6 @@ it("preserves real property gross price, reserve cash, fees and payoff interest 
   const listed = before.finance.assetsById[bought.asset.id];
   if (listed?.kind !== "property")
     throw new Error("Expected property at resale");
-  const originalRaw = before.progress.byPlayer[actor]!.realizedGainsCents;
   const after = send(before, actor, {
     type: "SELL_PROPERTY",
     assetId: bought.asset.id,
@@ -505,9 +510,6 @@ it("preserves real property gross price, reserve cash, fees and payoff interest 
     record.saleFeesCents -
     (record.financingCostsCents ?? 0) -
     record.acquisitionBasisCents;
-  expect(after.progress.byPlayer[actor]!.realizedGainsCents - originalRaw).toBe(
-    actual,
-  );
   expect(actual).toBeLessThan(0);
   expect(measurePlayerObjectives(after, actor).creditedDealGainsCents).toBe(
     actual,
@@ -779,11 +781,6 @@ it("groups mixed acquisition slices into one close, nets losses and protects pri
   };
   assertGameState(changed);
   expect(projectPlayerGameState(changed, observer)).toEqual(view);
-  expect(() =>
-    measurePlayerObjectives(state, f.buyer, {
-      disposalLedger: { throughRevision: state.revision, entries: [] },
-    }),
-  ).toThrow("cannot be overridden");
   const roundTrip = JSON.parse(JSON.stringify(state)) as GameState;
   assertGameState(roundTrip);
   expect(measurePlayerObjectives(roundTrip, f.buyer)).toEqual(
