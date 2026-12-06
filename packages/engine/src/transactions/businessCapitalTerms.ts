@@ -29,7 +29,7 @@ import {
 import { assertBusinessLoanOffers } from "./businessLoanOffers";
 import type { BusinessCapitalTransaction } from "./model";
 
-type BusinessCapitalPlan = {
+export type BusinessCapitalPlan = {
   readonly participants: readonly PlayerId[];
   readonly cashContributions: ReadonlyMap<PlayerId, Cents>;
   readonly terms: BusinessCapitalTerms;

@@ -54,6 +54,12 @@ function command(
   payload: Parameters<typeof applyPlayerCommand>[2],
 ) {
   const result = applyPlayerCommand(state, actor, payload);
+  if (
+    !result.ok &&
+    (result.code === "CAPITAL_ALREADY_CONFIRMED" ||
+      result.code === "PROPERTY_ALREADY_CONFIRMED")
+  )
+    return state;
   if (!result.ok) throw new Error(result.code);
   return result.state;
 }
@@ -449,7 +455,7 @@ describe("persistent career and labor choices", () => {
     if (tx?.kind !== "shared-recurring-acquisition")
       throw new Error("Missing shared acquisition");
     const funded = command(opened, actor, {
-      type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+      type: "CONFIRM_TRANSACTION",
       transactionId: tx.id,
       expectedTermsRevision: tx.termsRevision,
     });

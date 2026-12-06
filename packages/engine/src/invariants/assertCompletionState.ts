@@ -362,7 +362,6 @@ export function assertCompletionState(state: GameState): void {
           throw new Error("Acquisition slices do not reconcile");
       }
     }
-    integer(progress.realizedGainsCents, -Number.MAX_SAFE_INTEGER);
     integer(progress.financingInterestReceivedCents);
     if (!Array.isArray(progress.publicMarketDisposals))
       throw new Error("Invalid market disposal evidence");
@@ -386,45 +385,6 @@ export function assertCompletionState(state: GameState): void {
       )
         throw new Error("Invalid market disposal gain");
     }
-    if (!Array.isArray(progress.disposals))
-      throw new Error("Invalid disposal evidence");
-    for (const disposal of progress.disposals) {
-      record(disposal);
-      if (disposal.category !== "business" && disposal.category !== "property")
-        throw new Error("Invalid disposal category");
-      if (
-        typeof disposal.assetId !== "string" ||
-        (disposal.counterpartyPlayerId !== null &&
-          !state.players[disposal.counterpartyPlayerId as PlayerId])
-      )
-        throw new Error("Invalid disposal parties");
-      integer(disposal.acquiredQuarter);
-      integer(disposal.soldQuarter, 1);
-      integer(disposal.proceedsCents);
-      integer(disposal.costCents);
-      integer(disposal.referenceEquityCents, -Number.MAX_SAFE_INTEGER);
-      if (
-        disposal.transactionId !== undefined ||
-        disposal.grossProceedsCents !== undefined
-      ) {
-        if (
-          typeof disposal.transactionId !== "string" ||
-          !/^transaction-[1-9]\d*$/.test(disposal.transactionId)
-        )
-          throw new Error("Invalid disposal transaction ID");
-        integer(disposal.grossProceedsCents, disposal.proceedsCents);
-      }
-      if (
-        disposal.acquiredQuarter > disposal.soldQuarter ||
-        disposal.soldQuarter > state.currentQuarter
-      )
-        throw new Error("Invalid disposal timing");
-    }
-    if (
-      !Array.isArray(progress.profitableDisposalAssetIds) ||
-      progress.profitableDisposalAssetIds.some((id) => typeof id !== "string")
-    )
-      throw new Error("Invalid disposal history");
     if (
       !Array.isArray(progress.quarters) ||
       progress.quarters.length !==

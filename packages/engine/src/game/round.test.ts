@@ -740,14 +740,19 @@ describe("business-capital terminal orchestration", () => {
     let current = state;
     for (const player of [seller, buyer]) {
       const confirmed = applyPlayerCommand(current, player, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...binding,
       });
-      if (!confirmed.ok) throw new Error(confirmed.code);
-      current = confirmed.state;
+      if (
+        !confirmed.ok &&
+        confirmed.code !== "CAPITAL_ALREADY_CONFIRMED" &&
+        confirmed.code !== "PROPERTY_ALREADY_CONFIRMED"
+      )
+        throw new Error(confirmed.code);
+      if (confirmed.ok) current = confirmed.state;
     }
     const closed = applyPlayerCommand(current, seller, {
-      type: "CLOSE_BUSINESS_CAPITAL",
+      type: "CLOSE_TRANSACTION",
       ...binding,
     });
     expect(closed.ok).toBe(true);

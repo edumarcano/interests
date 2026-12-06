@@ -18,6 +18,12 @@ const seats = ["a", "b", "c", "d"].map(asPlayerId);
 
 function send(state: GameState, actor: PlayerId, command: WirePlayerCommand) {
   const result = applyPlayerCommand(state, actor, command);
+  if (
+    !result.ok &&
+    (result.code === "CAPITAL_ALREADY_CONFIRMED" ||
+      result.code === "PROPERTY_ALREADY_CONFIRMED")
+  )
+    return { ok: true as const, state, journalEntries: [] as const };
   if (!result.ok) throw new Error(`${command.type}: ${result.code}`);
   assertGameState(result.state);
   return result;
@@ -125,10 +131,10 @@ function sellStake(
   const terms = binding(current);
   for (const participant of [buyer, actor])
     current = send(current, participant, {
-      type: "CONFIRM_BUSINESS_CAPITAL",
+      type: "CONFIRM_TRANSACTION",
       ...terms,
     }).state;
-  return send(current, actor, { type: "CLOSE_BUSINESS_CAPITAL", ...terms });
+  return send(current, actor, { type: "CLOSE_TRANSACTION", ...terms });
 }
 
 function sellerFeeCents(
@@ -155,6 +161,12 @@ function founderBeforeExit() {
   const winner = asPlayerId(plan.winnerId);
   const act = (actor: PlayerId, command: WirePlayerCommand) => {
     const result = applyPlayerCommand(state, actor, command);
+    if (
+      !result.ok &&
+      (result.code === "CAPITAL_ALREADY_CONFIRMED" ||
+        result.code === "PROPERTY_ALREADY_CONFIRMED")
+    )
+      return;
     if (!result.ok) throw new Error(`${command.type}: ${result.code}`);
     state = result.state;
   };
@@ -225,12 +237,13 @@ describe("disposing of a whole executive ownership position", () => {
       sold.state.progress.byPlayer[actor]!.assetsById[assetId],
     ).toBeUndefined();
     expectReleasedPosition(sold.state, actor);
-    expect(sold.state.progress.byPlayer[actor]!.realizedGainsCents).toBe(
-      state.progress.byPlayer[actor]!.realizedGainsCents +
-        500_000 -
-        sellerFeeCents(sold.journalEntries) -
-        basis.costCents,
-    );
+    expect(
+      sold.state.progress.byPlayer[actor]!.disposalEvidence?.at(-1),
+    ).toMatchObject({
+      proceedsCents: 500_000,
+      saleFeesCents: sellerFeeCents(sold.journalEntries),
+      acquisitionBasisCents: basis.costCents,
+    });
   });
 
   it("keeps the position through a partial sale and releases it when the remaining stake is sold", () => {
@@ -248,9 +261,18 @@ describe("disposing of a whole executive ownership position", () => {
       rest.state.finance.assetsById[assetId]!.ownershipByPlayerPpm,
     ).toEqual({ [buyer]: 1_000_000 });
     expectReleasedPosition(rest.state, actor);
-    expect(rest.state.progress.byPlayer[actor]!.realizedGainsCents).toBe(
-      state.progress.byPlayer[actor]!.realizedGainsCents +
-        1_000_000 -
+    const records = rest.state.progress.byPlayer[actor]!.disposalEvidence ?? [];
+    expect(
+      records.reduce(
+        (sum, record) =>
+          sum +
+          record.proceedsCents -
+          record.saleFeesCents -
+          record.acquisitionBasisCents,
+        0,
+      ),
+    ).toBe(
+      1_000_000 -
         sellerFeeCents(half.journalEntries) -
         sellerFeeCents(rest.journalEntries) -
         basis.costCents,
@@ -283,12 +305,13 @@ describe("disposing of a whole executive ownership position", () => {
       [buyer]: 1_000_000,
     });
     expectReleasedPosition(current, actor);
-    expect(current.progress.byPlayer[actor]!.realizedGainsCents).toBe(
-      state.progress.byPlayer[actor]!.realizedGainsCents +
-        500_000 -
-        sellerFeeCents(closed!.journalEntries) -
-        basis.costCents,
+    const auctionRecord =
+      current.progress.byPlayer[actor]!.disposalEvidence?.at(-1);
+    expect(auctionRecord?.proceedsCents).toBe(500_000);
+    expect(auctionRecord?.saleFeesCents).toBe(
+      sellerFeeCents(closed!.journalEntries),
     );
+    expect(auctionRecord?.acquisitionBasisCents).toBe(basis.costCents);
   });
 
   it("releases the position after an ordinary matched recurring business exit", () => {

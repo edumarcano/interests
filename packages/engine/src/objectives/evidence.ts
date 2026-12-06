@@ -147,34 +147,3 @@ export function collectPlayerObjectiveEvidence(
       : {}),
   };
 }
-
-/** Additional trusted evidence cannot replace existing canonical records. */
-export function combineObjectiveEvidence(
-  state: GameState,
-  playerId: PlayerId,
-  additional: ObjectiveEvidence,
-): ObjectiveEvidence {
-  const canonical = collectPlayerObjectiveEvidence(state, playerId);
-  if (canonical.disposalLedger && additional.disposalLedger)
-    throw new Error("Canonical disposal ledger cannot be overridden");
-  if (additional.propertyClaims?.length)
-    throw new Error("Canonical property claims cannot be overridden");
-  if (
-    additional.financing?.some((loan) =>
-      Object.hasOwn(state.finance.loansById, loan.loanId),
-    )
-  )
-    throw new Error("Canonical loan evidence cannot be overridden");
-  return {
-    propertyClaims: canonical.propertyClaims,
-    financing: [
-      ...(canonical.financing ?? []),
-      ...(additional.financing ?? []),
-    ],
-    ...((canonical.disposalLedger ?? additional.disposalLedger)
-      ? {
-          disposalLedger: canonical.disposalLedger ?? additional.disposalLedger,
-        }
-      : {}),
-  };
-}

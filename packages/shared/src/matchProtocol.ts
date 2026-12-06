@@ -55,10 +55,32 @@ export interface InvestigateOpportunityCommandPayload {
   readonly opportunityId: string;
 }
 
-export interface CancelActiveTransactionCommandPayload {
-  readonly type: "CANCEL_ACTIVE_TRANSACTION";
+export interface ConfirmTransactionCommand {
+  readonly type: "CONFIRM_TRANSACTION";
   readonly transactionId: string;
+  readonly expectedTermsRevision: number;
 }
+export interface WithdrawTransactionCommand {
+  readonly type: "WITHDRAW_TRANSACTION";
+  readonly transactionId: string;
+  readonly expectedTermsRevision: number;
+}
+export interface CloseTransactionCommand {
+  readonly type: "CLOSE_TRANSACTION";
+  readonly transactionId: string;
+  readonly expectedTermsRevision: number;
+}
+/** Revision is required for consent deals and ignored for a sealed business auction. */
+export interface CancelTransactionCommand {
+  readonly type: "CANCEL_TRANSACTION";
+  readonly transactionId: string;
+  readonly expectedTermsRevision?: number;
+}
+export type ConsentTransactionCommand =
+  | ConfirmTransactionCommand
+  | WithdrawTransactionCommand
+  | CloseTransactionCommand
+  | CancelTransactionCommand;
 
 export interface PublicMarketTradeLeg {
   readonly instrumentId: string;
@@ -105,6 +127,7 @@ export interface PursueFinaleCommandPayload {
     | AcquireRecurringCommand
     | SellRecurringBusinessCommand
     | FundRecurringLoanCommand
+    | CloseTransactionCommand
     | { readonly type: "CONFIRM_INDEPENDENCE" };
 }
 export interface CareerOfferView {
@@ -232,14 +255,6 @@ export type BusinessCapitalCommand =
       readonly terms: BusinessCapitalTerms;
     }
   | {
-      readonly type:
-        | "CONFIRM_BUSINESS_CAPITAL"
-        | "WITHDRAW_BUSINESS_CAPITAL"
-        | "CLOSE_BUSINESS_CAPITAL";
-      readonly transactionId: string;
-      readonly expectedTermsRevision: number;
-    }
-  | {
       readonly type: "OFFER_BUSINESS_LOAN";
       readonly transactionId: string;
       readonly expectedTermsRevision: number;
@@ -353,15 +368,6 @@ export type JointPropertyCommand =
       readonly transactionId: string;
       readonly expectedTermsRevision: number;
       readonly terms: JointPropertyTerms;
-    }
-  | {
-      readonly type:
-        | "CONFIRM_JOINT_PROPERTY"
-        | "WITHDRAW_JOINT_PROPERTY"
-        | "CLOSE_JOINT_PROPERTY"
-        | "CANCEL_JOINT_PROPERTY";
-      readonly transactionId: string;
-      readonly expectedTermsRevision: number;
     };
 export interface JointPropertyView {
   readonly id: string;
@@ -408,15 +414,6 @@ export type PropertyAcquisitionCommand =
       readonly transactionId: string;
       readonly expectedTermsRevision: number;
       readonly terms: PropertyAcquisitionTerms;
-    }
-  | {
-      readonly type:
-        | "CONFIRM_PROPERTY_ACQUISITION"
-        | "WITHDRAW_PROPERTY_ACQUISITION"
-        | "CLOSE_PROPERTY_ACQUISITION"
-        | "CANCEL_PROPERTY_ACQUISITION";
-      readonly transactionId: string;
-      readonly expectedTermsRevision: number;
     };
 export interface PropertyAcquisitionView {
   readonly id: string;
@@ -482,15 +479,6 @@ export type SharedRecurringAcquisitionCommand =
       readonly transactionId: string;
       readonly expectedTermsRevision: number;
       readonly terms: SharedRecurringAcquisitionTerms;
-    }
-  | {
-      readonly type:
-        | "CONFIRM_SHARED_RECURRING_ACQUISITION"
-        | "WITHDRAW_SHARED_RECURRING_ACQUISITION"
-        | "CLOSE_SHARED_RECURRING_ACQUISITION"
-        | "CANCEL_SHARED_RECURRING_ACQUISITION";
-      readonly transactionId: string;
-      readonly expectedTermsRevision: number;
     };
 export interface SharedRecurringAcquisitionView {
   readonly id: string;
@@ -611,7 +599,7 @@ export type PlayerCommand =
   | BeginRoundCommandPayload
   | PassSpotlightCommandPayload
   | InvestigateOpportunityCommandPayload
-  | CancelActiveTransactionCommandPayload;
+  | ConsentTransactionCommand;
 
 export interface PlayerCommandEnvelope {
   readonly commandId: CommandId | string;

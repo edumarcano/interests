@@ -78,7 +78,7 @@ it("shows negotiated cash, ownership and debt to each buyer with revision-bound 
   );
   await waitFor(() =>
     expect(send).toHaveBeenCalledWith({
-      type: "CONFIRM_PROPERTY_ACQUISITION",
+      type: "CONFIRM_TRANSACTION",
       transactionId: "transaction-1",
       expectedTermsRevision: 4,
     }),
@@ -108,7 +108,7 @@ it("gates the lead's close on every buyer and pause while retaining cancellation
     screen.getByRole("button", { name: "Cancel shared purchase" }),
   );
   expect(send).toHaveBeenCalledWith({
-    type: "CANCEL_PROPERTY_ACQUISITION",
+    type: "CANCEL_TRANSACTION",
     transactionId: "transaction-1",
     expectedTermsRevision: 4,
   });

@@ -1,4 +1,8 @@
-import type { PlayerId, PropertyAcquisitionCommand } from "@interests/shared";
+import type {
+  ConsentTransactionCommand,
+  PlayerId,
+  PropertyAcquisitionCommand,
+} from "@interests/shared";
 import { ownershipPpm } from "../finance/ownership";
 import { draftPropertyOwnerAction } from "../finance/propertyActions";
 import type { ActionErrorCode, ActionResult } from "../game/actions";
@@ -10,11 +14,33 @@ import {
 } from "../game/round";
 import { assertGameState } from "../invariants/assertGameState";
 import type { GameState } from "../model/gameState";
+import {
+  allParticipantsConfirmed,
+  gateConsent,
+  initiatorConfirmed,
+  isInitiator,
+  recordConfirmation,
+  removeConfirmation,
+} from "./consent";
 import type { PropertyAcquisitionTransaction } from "./model";
 import {
   normalizePropertyAcquisitionTerms,
   quotePropertyAcquisition,
 } from "./propertyAcquisitionTerms";
+
+function propertyLeadConfirmable(
+  state: GameState,
+  tx: PropertyAcquisitionTransaction,
+) {
+  const lead = tx.terms.buyers.find(
+    (buyer) => buyer.playerId === tx.leadPlayerId,
+  );
+  return (
+    !!lead &&
+    lead.cashContributionCents <=
+      (state.finance.cashByPlayer[tx.leadPlayerId] ?? 0)
+  );
+}
 
 export function applyPropertyAcquisitionCommand(
   state: GameState,
@@ -58,16 +84,23 @@ export function applyPropertyAcquisitionCommand(
         "transaction",
         state.counters,
       );
+      const opened: PropertyAcquisitionTransaction = {
+        id,
+        kind: "property-acquisition",
+        leadPlayerId: actor,
+        createdQuarter: state.currentQuarter,
+        termsRevision: 1,
+        terms: normalizePropertyAcquisitionTerms(state, command.terms),
+        quote,
+        confirmedPlayerIds: [],
+      };
       return save(
         {
-          id,
-          kind: "property-acquisition",
-          leadPlayerId: actor,
-          createdQuarter: state.currentQuarter,
-          termsRevision: 1,
-          terms: normalizePropertyAcquisitionTerms(state, command.terms),
-          quote,
-          confirmedPlayerIds: [],
+          ...opened,
+          confirmedPlayerIds: initiatorConfirmed(
+            actor,
+            propertyLeadConfirmable(state, opened),
+          ),
         },
         counters,
       );
@@ -82,49 +115,101 @@ export function applyPropertyAcquisitionCommand(
       return reject("TRANSACTION_ID_MISMATCH");
     if (tx.termsRevision !== command.expectedTermsRevision)
       return reject("STALE_TERMS_REVISION");
-    if (command.type === "CANCEL_PROPERTY_ACQUISITION") {
-      if (actor !== tx.leadPlayerId) return reject("NOT_ACTIVE_SPOTLIGHT");
+    if (actor !== tx.leadPlayerId) return reject("NOT_ACTIVE_SPOTLIGHT");
+    if (tx.termsRevision >= Number.MAX_SAFE_INTEGER)
+      return reject("COUNTER_EXHAUSTED");
+    const quote = quotePropertyAcquisition(state, actor, command.terms);
+    if (!quote) return reject("INVALID_PROPERTY_TERMS");
+    const revised: PropertyAcquisitionTransaction = {
+      ...tx,
+      terms: normalizePropertyAcquisitionTerms(state, command.terms),
+      quote,
+      termsRevision: tx.termsRevision + 1,
+      confirmedPlayerIds: [],
+    };
+    return save({
+      ...revised,
+      confirmedPlayerIds: initiatorConfirmed(
+        actor,
+        propertyLeadConfirmable(state, revised),
+      ),
+    });
+  } catch (error) {
+    if (error instanceof RangeError) return reject("DESTINATION_OVERFLOW");
+    throw error;
+  }
+}
+
+export function applyPropertyAcquisitionConsent(
+  state: GameState,
+  actor: PlayerId,
+  command: ConsentTransactionCommand,
+): ActionResult {
+  const reject = (code: ActionErrorCode): ActionResult => ({
+    ok: false,
+    state,
+    code,
+    journalEntries: [],
+  });
+  if (!state.players[actor]) return reject("UNKNOWN_PLAYER");
+  if (state.phase !== "ready-for-first-round") return reject("WRONG_PHASE");
+  if (state.round?.stage !== "spotlight") return reject("WRONG_ROUND_STAGE");
+  if (state.revision >= Number.MAX_SAFE_INTEGER)
+    return reject("COUNTER_EXHAUSTED");
+  try {
+    const tx = state.activeTransaction;
+    if (tx?.kind !== "property-acquisition")
+      return reject("TRANSACTION_PARTICIPANT_REQUIRED");
+    const buyer = tx.terms.buyers.find((party) => party.playerId === actor);
+    const gate = gateConsent(
+      !!buyer,
+      tx,
+      command,
+      command.type !== "CANCEL_TRANSACTION",
+    );
+    if (gate) return reject(gate);
+    if (!buyer) return reject("PROPERTY_OWNER_REQUIRED");
+    const save = (nextTx: PropertyAcquisitionTransaction): ActionResult => {
+      const next = {
+        ...state,
+        activeTransaction: nextTx,
+        revision: state.revision + 1,
+      };
+      assertGameState(next);
+      return { ok: true, state: next, journalEntries: [] };
+    };
+    if (command.type === "CANCEL_TRANSACTION") {
+      if (!isInitiator(actor, tx.leadPlayerId))
+        return reject("NOT_ACTIVE_SPOTLIGHT");
       return cancelActiveTransactionAndAdvanceSpotlight(state, actor, tx.id);
     }
-    if (command.type === "WITHDRAW_PROPERTY_ACQUISITION") {
-      if (!tx.confirmedPlayerIds.includes(actor))
-        return reject("PROPERTY_NOT_CONFIRMED");
-      return save({
-        ...tx,
-        confirmedPlayerIds: tx.confirmedPlayerIds.filter((id) => id !== actor),
-      });
-    }
-    if (command.type === "REVISE_PROPERTY_ACQUISITION") {
-      if (actor !== tx.leadPlayerId) return reject("NOT_ACTIVE_SPOTLIGHT");
-      if (tx.termsRevision >= Number.MAX_SAFE_INTEGER)
-        return reject("COUNTER_EXHAUSTED");
-      const quote = quotePropertyAcquisition(state, actor, command.terms);
-      if (!quote) return reject("INVALID_PROPERTY_TERMS");
-      return save({
-        ...tx,
-        terms: normalizePropertyAcquisitionTerms(state, command.terms),
-        quote,
-        termsRevision: tx.termsRevision + 1,
-        confirmedPlayerIds: [],
-      });
+    if (command.type === "WITHDRAW_TRANSACTION") {
+      const confirmedPlayerIds = removeConfirmation(
+        tx.confirmedPlayerIds,
+        actor,
+      );
+      if (!confirmedPlayerIds) return reject("PROPERTY_NOT_CONFIRMED");
+      return save({ ...tx, confirmedPlayerIds });
     }
     const quote = quotePropertyAcquisition(state, tx.leadPlayerId, tx.terms);
     if (!quote || JSON.stringify(quote) !== JSON.stringify(tx.quote))
       return reject("PROPERTY_QUOTE_CHANGED");
-    if (command.type === "CONFIRM_PROPERTY_ACQUISITION") {
-      if (tx.confirmedPlayerIds.includes(actor))
-        return reject("PROPERTY_ALREADY_CONFIRMED");
+    if (command.type === "CONFIRM_TRANSACTION") {
+      const confirmedPlayerIds = recordConfirmation(
+        tx.confirmedPlayerIds,
+        actor,
+      );
+      if (!confirmedPlayerIds) return reject("PROPERTY_ALREADY_CONFIRMED");
       if (state.finance.cashByPlayer[actor]! < buyer.cashContributionCents)
         return reject("INSUFFICIENT_AVAILABLE_CASH");
-      return save({
-        ...tx,
-        confirmedPlayerIds: [...tx.confirmedPlayerIds, actor],
-      });
+      return save({ ...tx, confirmedPlayerIds });
     }
-    if (actor !== tx.leadPlayerId) return reject("NOT_ACTIVE_SPOTLIGHT");
+    if (!isInitiator(actor, tx.leadPlayerId))
+      return reject("NOT_ACTIVE_SPOTLIGHT");
     if (
-      !tx.terms.buyers.every((party) =>
-        tx.confirmedPlayerIds.includes(party.playerId as PlayerId),
+      !allParticipantsConfirmed(
+        tx.terms.buyers.map((party) => party.playerId as PlayerId),
+        tx.confirmedPlayerIds,
       )
     )
       return reject("PROPERTY_CONFIRMATIONS_REQUIRED");

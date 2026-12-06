@@ -71,11 +71,11 @@ describe("business capital close accounting", () => {
       state.finance.quarterStartBasis,
     );
     const sold = requireValue(result.state.progress.byPlayer[seller]);
-    expect(sold.disposals.at(-1)).toMatchObject({
+    expect(sold.disposalEvidence?.at(-1)).toMatchObject({
       transactionId: transaction,
-      grossProceedsCents: 1_000_000,
-      proceedsCents: 970_000,
-      costCents: Math.round(
+      proceedsCents: 1_000_000,
+      saleFeesCents: 30_000,
+      acquisitionBasisCents: Math.round(
         requireValue(
           requireValue(state.progress.byPlayer[seller]).assetsById[asset.id],
         ).costCents / 4,
@@ -110,45 +110,13 @@ describe("business capital close accounting", () => {
     const removedCost =
       requireValue(before.assetsById[asset.id]).costCents -
       requireValue(after.assetsById[asset.id]).costCents;
-    expect(removedCost).toBe(requireValue(after.disposals.at(-1)).costCents);
-    expect(after.realizedGainsCents).toBe(
-      before.realizedGainsCents + 970_000 - removedCost,
+    expect(removedCost).toBe(
+      requireValue(after.disposalEvidence?.at(-1)).acquisitionBasisCents,
     );
     expect(
-      requireValue(result.state.progress.byPlayer[buyer]).realizedGainsCents,
-    ).toBe(requireValue(state.progress.byPlayer[buyer]).realizedGainsCents);
-  });
-
-  it("rejects a sale whose realized gain overflows without changing state", () => {
-    const { state, asset, seller, buyer } = setup();
-    const seasoned = {
-      ...state,
-      progress: {
-        byPlayer: {
-          ...state.progress.byPlayer,
-          [seller]: {
-            ...requireValue(state.progress.byPlayer[seller]),
-            realizedGainsCents: cents(Number.MAX_SAFE_INTEGER),
-          },
-        },
-      },
-    };
-    const before = JSON.stringify(seasoned);
-    expect(
-      postBusinessCapitalConsideration(seasoned, asset.id, transaction, {
-        kind: "secondary-stake-sale",
-        buyerPlayerId: buyer,
-        sellerPlayerId: seller,
-        ownershipPpm: 1_000,
-        priceCents: 1_000_000,
-      }),
-    ).toEqual({
-      ok: false,
-      code: "INVALID_CAPITAL_CONSIDERATION",
-      state: seasoned,
-      journalEntries: [],
-    });
-    expect(JSON.stringify(seasoned)).toBe(before);
+      requireValue(after.disposalEvidence?.at(-1)).proceedsCents -
+        requireValue(after.disposalEvidence?.at(-1)).saleFeesCents,
+    ).toBe(970_000);
   });
 
   it("issues fee-free capital to company cash, preserving acquisition ages and existing costs", () => {

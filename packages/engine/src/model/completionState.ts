@@ -123,7 +123,6 @@ export interface PlayerProgress {
   readonly publicMarketBasis: Readonly<Record<PublicMarketInstrumentId, Cents>>;
   readonly assetsById: Readonly<Record<AssetId, AssetAcquisitionBasis>>;
   readonly quarters: readonly QuarterObservation[];
-  readonly realizedGainsCents: Cents;
   readonly publicMarketDisposals: readonly {
     readonly instrumentId: PublicMarketInstrumentId;
     readonly soldQuarter: number;
@@ -134,19 +133,6 @@ export interface PlayerProgress {
     readonly quarterStartValueCents: Cents;
   }[];
   readonly financingInterestReceivedCents: Cents;
-  readonly disposals: readonly {
-    readonly assetId: AssetId;
-    readonly category: "business" | "property";
-    readonly counterpartyPlayerId: PlayerId | null;
-    readonly acquiredQuarter: number;
-    readonly soldQuarter: number;
-    readonly proceedsCents: Cents;
-    readonly costCents: Cents;
-    readonly referenceEquityCents: Cents;
-    readonly transactionId?: TransactionId;
-    readonly grossProceedsCents?: Cents;
-  }[];
-  readonly profitableDisposalAssetIds: readonly string[];
 }
 export interface ProgressState {
   readonly byPlayer: Readonly<Record<PlayerId, PlayerProgress>>;
