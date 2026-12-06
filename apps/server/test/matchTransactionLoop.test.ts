@@ -53,6 +53,7 @@ describe("M7 transaction server loop", () => {
       },
       repository: lobbyRepo,
       matchRepository: matchRepo,
+      matchSeedSource: () => "match-tx-loop-seed-1",
     });
     await server.fastify.listen({ host: "127.0.0.1", port: 0 });
     const address = server.fastify.server.address();
@@ -311,6 +312,7 @@ describe("M7 transaction server loop", () => {
       },
       repository: lobbyRepo,
       matchRepository: matchRepo,
+      matchSeedSource: () => "match-tx-loop-seed-1",
     });
     await server.fastify.listen({ host: "127.0.0.1", port: 0 });
     const address = server.fastify.server.address();
