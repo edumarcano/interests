@@ -6,7 +6,12 @@ import type {
 } from "@interests/shared";
 import { useEffect, useRef, useState } from "react";
 import { previewRecurringAcquisition } from "../api/client";
-import { money } from "./CareerPanel";
+import {
+  formatBps,
+  formatCaughtError,
+  formatCentsCompact,
+  formatCommandError,
+} from "../format";
 import { SharedRecurringAcquisitionDraft } from "./SharedRecurringAcquisitionPanel";
 
 export function RecurringAcquisitionPanel({
@@ -83,9 +88,7 @@ export function RecurringAcquisitionPanel({
         );
     } catch (cause) {
       if (request === generation.current)
-        setError(
-          cause instanceof Error ? cause.message : "Quote failed. Try again.",
-        );
+        setError(formatCaughtError(cause, "Quote failed. Try again."));
     } finally {
       if (request === generation.current) setPending(null);
     }
@@ -108,16 +111,17 @@ export function RecurringAcquisitionPanel({
       const result = await onSendCommand(
         intent === "finale" ? { type: "PURSUE_FINALE", action } : action,
       );
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
       else {
         setReview(null);
         setQuotes([]);
       }
     } catch (cause) {
       setError(
-        cause instanceof Error
-          ? cause.message
-          : "Purchase failed. Refresh quotes before retrying.",
+        formatCaughtError(
+          cause,
+          "Purchase failed. Refresh quotes before retrying.",
+        ),
       );
     } finally {
       setPending(null);
@@ -152,19 +156,20 @@ export function RecurringAcquisitionPanel({
             <p>Property market: {quote.propertyMarketKind}</p>
           )}
           <p>
-            Price {money(quote.askingPriceCents)} · Purchase fee{" "}
-            {money(quote.purchaseFeeCents)}
+            Price {formatCentsCompact(quote.askingPriceCents)} · Purchase fee{" "}
+            {formatCentsCompact(quote.purchaseFeeCents)}
           </p>
           <p>
-            Cash invested {money(quote.cashRequiredCents)} · Asset reserve{" "}
-            {money(quote.assetReserveCents)} · Personal cash retained at least{" "}
-            {money(quote.personalReserveCents)}
+            Cash invested {formatCentsCompact(quote.cashRequiredCents)} · Asset
+            reserve {formatCentsCompact(quote.assetReserveCents)} · Personal
+            cash retained at least{" "}
+            {formatCentsCompact(quote.personalReserveCents)}
           </p>
           {quote.principalCents > 0 && (
             <p>
-              Bank principal {money(quote.principalCents)} · APR{" "}
-              {(quote.annualRateBps / 100).toFixed(2)}% · {quote.termQuarters}{" "}
-              quarters · Payment {money(quote.quarterlyPaymentCents)} per
+              Bank principal {formatCentsCompact(quote.principalCents)} · APR{" "}
+              {formatBps(quote.annualRateBps)} · {quote.termQuarters} quarters ·
+              Payment {formatCentsCompact(quote.quarterlyPaymentCents)} per
               quarter. Debt belongs to the asset and is paid before owner
               distributions.{" "}
               {quote.route === "bank-variable" &&
@@ -242,10 +247,11 @@ export function RecurringAcquisitionPanel({
               : `Confirm ${card.name}`}
           </h3>
           <p>
-            Invest {money(selected.cashRequiredCents)} cash. This includes the{" "}
-            {money(selected.purchaseFeeCents)} purchase fee and{" "}
-            {money(selected.assetReserveCents)} retained asset reserve. Bank
-            borrowing: {money(selected.principalCents)}.
+            Invest {formatCentsCompact(selected.cashRequiredCents)} cash. This
+            includes the {formatCentsCompact(selected.purchaseFeeCents)}{" "}
+            purchase fee and {formatCentsCompact(selected.assetReserveCents)}{" "}
+            retained asset reserve. Bank borrowing:{" "}
+            {formatCentsCompact(selected.principalCents)}.
           </p>
           <p>
             {card.investigated

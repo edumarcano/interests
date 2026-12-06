@@ -4,9 +4,13 @@ import type {
   PlayerCommand,
 } from "@interests/shared";
 import { useState } from "react";
-
-export const money = (cents: number) =>
-  `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+import {
+  formatBps,
+  formatCaughtError,
+  formatCentsCompact,
+  formatCommandError,
+  formatOwnershipPpm,
+} from "../format";
 
 export function CareerPanel({
   match,
@@ -52,21 +56,9 @@ export function CareerPanel({
     setError("");
     try {
       const result = await onSendCommand(command);
-      if (!result.ok) {
-        const message = result.error.message;
-        setError(
-          command.type === "PURSUE_FINALE" && message === "FINALE_INELIGIBLE"
-            ? "The finale requirements are not met for this attempt. No changes were made."
-            : command.type === "PURSUE_FINALE" &&
-                message === "FINALE_ACTION_UNAVAILABLE"
-              ? "This finale action is unavailable. No changes were made."
-              : message,
-        );
-      }
+      if (!result.ok) setError(formatCommandError(result.error));
     } catch (error) {
-      setError(
-        error instanceof Error ? error.message : "Career command failed",
-      );
+      setError(formatCaughtError(error, "Career command failed"));
     } finally {
       setPending(false);
     }
@@ -88,8 +80,9 @@ export function CareerPanel({
         . Labor compensation:{" "}
         {details.annualLaborCompensationCents === null
           ? "unavailable"
-          : money(details.annualLaborCompensationCents)}{" "}
-        per year. Employment: {money(details.quarterlyIncomeCents)} per quarter.
+          : formatCentsCompact(details.annualLaborCompensationCents)}{" "}
+        per year. Employment: {formatCentsCompact(details.quarterlyIncomeCents)}{" "}
+        per quarter.
       </p>
       <p>
         Each acceptance or resignation uses your spotlight for this quarter.
@@ -120,25 +113,35 @@ export function CareerPanel({
           >
             <h3>{offer.name}</h3>
             <p>
-              {money(offer.annualCompensationCents)} per year
-              {offer.raiseBps > 0 && ` (${offer.raiseBps / 100}% raise)`}.
-              Transition cost: {money(offer.transitionCostCents)}. Ownership
-              investment: {money(offer.ownershipCostCents)}. Business purchase
-              fee: {money(offer.ownershipPurchaseFeeCents)}. Total cash
-              required: {money(offer.totalCashRequiredCents)}.
+              {formatCentsCompact(offer.annualCompensationCents)} per year
+              {offer.raiseBps > 0 &&
+                ` (${formatBps(offer.raiseBps, { trim: true })} raise)`}
+              . Transition cost: {formatCentsCompact(offer.transitionCostCents)}
+              . Ownership investment:{" "}
+              {formatCentsCompact(offer.ownershipCostCents)}. Business purchase
+              fee: {formatCentsCompact(offer.ownershipPurchaseFeeCents)}. Total
+              cash required: {formatCentsCompact(offer.totalCashRequiredCents)}.
             </p>
             <p>{offer.tradeoff}</p>
             {offer.ownershipPosition && (
               <p>
-                Managed company: {offer.ownershipPosition.ownershipPpm / 10000}%
+                Managed company:{" "}
+                {formatOwnershipPpm(offer.ownershipPosition.ownershipPpm)}{" "}
                 ownership; enterprise value{" "}
-                {money(offer.ownershipPosition.enterpriseValueCents)}; company
-                cash {money(offer.ownershipPosition.companyCashCents)}; debt{" "}
-                {money(offer.ownershipPosition.debtPrincipalCents)}; annual
-                revenue {money(offer.ownershipPosition.annualRevenueCents)} and
-                after-labor operating profit{" "}
-                {money(offer.ownershipPosition.annualOperatingProfitCents)}.
-                Ownership income starts next quarter.
+                {formatCentsCompact(
+                  offer.ownershipPosition.enterpriseValueCents,
+                )}
+                ; company cash{" "}
+                {formatCentsCompact(offer.ownershipPosition.companyCashCents)};
+                debt{" "}
+                {formatCentsCompact(offer.ownershipPosition.debtPrincipalCents)}
+                ; annual revenue{" "}
+                {formatCentsCompact(offer.ownershipPosition.annualRevenueCents)}{" "}
+                and after-labor operating profit{" "}
+                {formatCentsCompact(
+                  offer.ownershipPosition.annualOperatingProfitCents,
+                )}
+                . Ownership income starts next quarter.
               </p>
             )}
             {!offer.affordable && <p>Insufficient cash for this offer.</p>}
@@ -206,7 +209,7 @@ export function CareerPanel({
             <div key={offer.id} style={{ marginTop: "0.75rem" }}>
               <p>
                 {offer.name}: total cash required{" "}
-                {money(offer.totalCashRequiredCents)}.
+                {formatCentsCompact(offer.totalCashRequiredCents)}.
               </p>
               <button
                 className="btn-gold"

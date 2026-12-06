@@ -7,6 +7,13 @@ import type {
 } from "@interests/shared";
 import { useRef, useState } from "react";
 import { previewPublicMarkets } from "../api/client.js";
+import {
+  formatBps,
+  formatCaughtError,
+  formatCents,
+  formatCommandError,
+  parseDollarsToCents,
+} from "../format";
 
 interface Props {
   roomCode: string;
@@ -14,19 +21,13 @@ interface Props {
   isPaused: boolean;
   onSendCommand: (command: PlayerCommand) => Promise<CommandAckResult>;
 }
-const money = (value: number) =>
-  (value / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-
 function parseDollars(value: string): number {
-  if (!/^\d+(?:\.\d{1,2})?$/.test(value))
+  const cents = parseDollarsToCents(value);
+  if (cents === null)
     throw new Error(
       "Enter a positive dollar amount with at most two decimal places.",
     );
-  const [whole, fraction = ""] = value.split(".");
-  const result = Number(`${whole}${fraction.padEnd(2, "0")}`);
-  if (!Number.isSafeInteger(result) || result <= 0)
-    throw new Error("Enter a positive amount within the supported range.");
-  return result;
+  return cents;
 }
 
 export function PublicMarketsPanel({
@@ -108,7 +109,7 @@ export function PublicMarketsPanel({
       setQuotedTrades(trades);
     } catch (cause) {
       if (generation.current === requestGeneration)
-        setError(cause instanceof Error ? cause.message : "Preview failed.");
+        setError(formatCaughtError(cause, "Preview failed."));
     } finally {
       if (generation.current === requestGeneration) setPending(null);
     }
@@ -133,14 +134,14 @@ export function PublicMarketsPanel({
       const result = await onSendCommand(
         intent === "finale" ? { type: "PURSUE_FINALE", action } : action,
       );
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
       else {
         setQuote(null);
         setFinaleReview(null);
         setDrafts({});
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Trade failed.");
+      setError(formatCaughtError(cause, "Trade failed."));
     } finally {
       setPending(null);
     }
@@ -155,8 +156,8 @@ export function PublicMarketsPanel({
       <h3 id="public-markets-title">Public markets</h3>
       <p>
         Buy, sell or rebalance in one spotlight action. Each trade costs{" "}
-        {(funds[0]?.tradeFeeBps ?? 0) / 100}%. Current-quarter dividends use
-        opening holdings.
+        {formatBps(funds[0]?.tradeFeeBps ?? 0, { trim: true })}. Current-quarter
+        dividends use opening holdings.
       </p>
       <div style={{ display: "grid", gap: "1rem" }}>
         {funds.map((fund) => (
@@ -171,9 +172,9 @@ export function PublicMarketsPanel({
           >
             <legend>{fund.name}</legend>
             <p>
-              Value {money(fund.valueCents)} · Cost basis{" "}
-              {money(fund.basisCents)} · Annual dividend{" "}
-              {(fund.annualDividendYieldBps / 100).toFixed(2)}%
+              Value {formatCents(fund.valueCents)} · Cost basis{" "}
+              {formatCents(fund.basisCents)} · Annual dividend{" "}
+              {formatBps(fund.annualDividendYieldBps)}
             </p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
               <label>
@@ -224,17 +225,17 @@ export function PublicMarketsPanel({
           {quote.trades.map((leg) => (
             <p key={leg.instrumentId}>
               {funds.find((fund) => fund.id === leg.instrumentId)?.name}: Fee{" "}
-              {money(leg.feeCents)}; resulting value{" "}
-              {money(leg.resultingValueCents)}; basis{" "}
-              {money(leg.resultingBasisCents)}
+              {formatCents(leg.feeCents)}; resulting value{" "}
+              {formatCents(leg.resultingValueCents)}; basis{" "}
+              {formatCents(leg.resultingBasisCents)}
               {leg.sellCents > 0 &&
-                `; realized gain / loss ${money(leg.realizedGainCents)}`}
+                `; realized gain / loss ${formatCents(leg.realizedGainCents)}`}
             </p>
           ))}
           <p>
-            Total fees {money(quote.totalFeesCents)} · Cash change{" "}
-            {money(quote.cashImpactCents)} · Resulting cash{" "}
-            {money(quote.resultingCashCents)}
+            Total fees {formatCents(quote.totalFeesCents)} · Cash change{" "}
+            {formatCents(quote.cashImpactCents)} · Resulting cash{" "}
+            {formatCents(quote.resultingCashCents)}
           </p>
           {quote.revision !== match.revision && (
             <p>Finances changed. Preview again before trading.</p>
@@ -285,9 +286,9 @@ export function PublicMarketsPanel({
         >
           <h4>Pursue {objectiveName} finale</h4>
           <p>
-            Total fees {money(quote.totalFeesCents)} · Cash change{" "}
-            {money(quote.cashImpactCents)} · Resulting cash{" "}
-            {money(quote.resultingCashCents)}
+            Total fees {formatCents(quote.totalFeesCents)} · Cash change{" "}
+            {formatCents(quote.cashImpactCents)} · Resulting cash{" "}
+            {formatCents(quote.resultingCashCents)}
           </p>
           <p>
             This explicitly requests your selected finale with the quoted

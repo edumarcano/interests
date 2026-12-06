@@ -5,6 +5,7 @@ import type {
 } from "@interests/shared";
 import type React from "react";
 import { useState } from "react";
+import { formatCaughtError, formatCommandError } from "../format";
 import { BusinessAuctionPanel } from "./BusinessAuctionPanel";
 import { BusinessCapitalPanel } from "./BusinessCapitalPanel";
 import { BusinessEquityPanel } from "./BusinessEquityPanel";
@@ -51,10 +52,10 @@ export const SpotlightView: React.FC<Props> = ({
         type: "PASS_SPOTLIGHT",
       });
       if (!res.ok) {
-        setError(res.error.message || "Failed to pass spotlight");
+        setError(formatCommandError(res.error));
       }
     } catch (err: any) {
-      setError(err?.message || "Failed to submit command");
+      setError(formatCaughtError(err, "Failed to submit command"));
     } finally {
       setSubmitting(false);
     }

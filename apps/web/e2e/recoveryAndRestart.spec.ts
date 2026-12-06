@@ -190,6 +190,7 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
 
       // Select objectives for all players and record each player's choice
       const selectedObjectiveByNickname: Record<string, string> = {};
+      const selectedObjectiveNameByNickname: Record<string, string> = {};
       for (const { page, nickname } of [
         { page: pageA, nickname: "Alice" },
         { page: pageB, nickname: "Bob" },
@@ -206,6 +207,12 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
         const objId = testId?.replace("objective-card-", "") ?? "";
         expect(objId.length).toBeGreaterThan(0);
         selectedObjectiveByNickname[nickname] = objId;
+        // Before selection the card's only <div> is the player-visible name.
+        const objName = (
+          await firstObj.locator("div").first().textContent()
+        )?.trim();
+        expect(objName?.length).toBeGreaterThan(0);
+        selectedObjectiveNameByNickname[nickname] = objName!;
 
         await firstObj.click();
         await page.click('[data-testid="confirm-objective-btn"]');
@@ -214,6 +221,8 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
       const charlieSelectedObjectiveId =
         selectedObjectiveByNickname["Charlie"]!;
       expect(charlieSelectedObjectiveId.length).toBeGreaterThan(0);
+      const charlieSelectedObjectiveName =
+        selectedObjectiveNameByNickname["Charlie"]!;
 
       // All 4 clients reach Quarter 1 ROUND_START
       for (const p of [pageA, pageB, pageC, pageD]) {
@@ -263,7 +272,13 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
       ).toHaveText(charlieCash!);
       await expect(
         pageCharlieNew.getByTestId("self-selected-objective"),
-      ).toContainText(charlieSelectedObjectiveId);
+      ).toHaveText(`Objective: ${charlieSelectedObjectiveName}`);
+      // The player sees the objective's name, not its raw id slug.
+      expect(
+        await pageCharlieNew
+          .getByTestId("self-selected-objective")
+          .textContent(),
+      ).not.toContain(charlieSelectedObjectiveId);
 
       await expect(
         pageCharlieNew.getByTestId("recurring-opportunity-panel"),
@@ -307,6 +322,23 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
         if (otherNick !== "Charlie") {
           expect(charlieSelfObjText).not.toContain(otherObjId);
           expect(charlieMatchPayload).not.toContain(JSON.stringify(otherObjId));
+        }
+      }
+
+      // Rival objective names must not appear in the places Charlie's own
+      // objective and finances are rendered either.
+      const charlieObjectiveText = [
+        await pageCharlieNew.getByTestId("self-finance-summary").innerText(),
+        await pageCharlieNew.locator("#private-finances").innerText(),
+      ].join("\n");
+      for (const [otherNick, otherObjName] of Object.entries(
+        selectedObjectiveNameByNickname,
+      )) {
+        if (
+          otherNick !== "Charlie" &&
+          otherObjName !== charlieSelectedObjectiveName
+        ) {
+          expect(charlieObjectiveText).not.toContain(otherObjName);
         }
       }
 

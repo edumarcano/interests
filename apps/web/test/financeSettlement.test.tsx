@@ -147,3 +147,50 @@ it("separates work pay, ownership payouts and unpaid company compensation", () =
     "received $0 of $9,000 due; $9,000 remains due",
   );
 });
+
+it("shows the player's profile and objective by name, never by raw id", () => {
+  render(
+    <SelfFinanceSummary
+      self={{
+        ...self,
+        profile: { id: "small-business-owner", name: "Small Business Owner" },
+        selectedObjective: {
+          id: "founder",
+          name: "Founder",
+          family: "business",
+        },
+      }}
+    />,
+  );
+  expect(screen.getByTestId("self-profile-id").textContent).toBe(
+    "(Small Business Owner)",
+  );
+  expect(screen.getByTestId("self-selected-objective").textContent).toBe(
+    "Objective: Founder",
+  );
+});
+
+it("falls back to a readable label when names are missing from the view", () => {
+  render(<SelfFinanceSummary self={self} />);
+  expect(screen.getByTestId("self-profile-id").textContent).toBe(
+    "(Small Business Owner)",
+  );
+  expect(screen.getByTestId("self-selected-objective").textContent).toBe(
+    "Objective: Founder",
+  );
+});
+
+it("renders negative balances with the sign before the dollar sign", () => {
+  render(
+    <SelfFinanceSummary
+      self={{
+        ...self,
+        cashCents: -50_000,
+        availableCashCents: -1_250,
+        reservedCashCents: 0,
+      }}
+    />,
+  );
+  expect(screen.getByTestId("self-total-cash").textContent).toBe("-$500");
+  expect(screen.getByTestId("self-available-cash").textContent).toBe("-$12.50");
+});

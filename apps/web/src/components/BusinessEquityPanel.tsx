@@ -5,12 +5,12 @@ import type {
   PlayerCommand,
 } from "@interests/shared";
 import { useState } from "react";
-import { scaledInput } from "./capitalInput";
-
-const dollars = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
+import {
+  formatCents,
+  formatCommandError,
+  formatOwnershipPpm,
+  parsePercentToPpm,
+} from "../format";
 
 export function BusinessEquityPanel({
   invitation,
@@ -39,7 +39,7 @@ export function BusinessEquityPanel({
     setError(null);
     try {
       const outcome = await onSendCommand(command);
-      if (!outcome.ok) setError(outcome.error.message);
+      if (!outcome.ok) setError(formatCommandError(outcome.error));
     } catch {
       setError("The action could not be sent. Try again.");
     } finally {
@@ -61,18 +61,18 @@ export function BusinessEquityPanel({
       {invitation.slots.map(({ slot, amountCents }) => {
         const offer = invitation.ownOffers.find((row) => row.slot === slot);
         const stake = stakes[slot] ?? "";
-        const ppm = scaledInput(stake, 10_000, 4);
+        const ppm = parsePercentToPpm(stake);
         const canFund = match.self.availableCashCents >= amountCents;
         return (
           <fieldset key={slot} disabled={isPaused || sending}>
             <legend>
-              Investment {slot + 1} · {dollars.format(amountCents / 100)}
+              Investment {slot + 1} · {formatCents(amountCents)}
             </legend>
             {offer ? (
               <>
                 <p>
-                  Your offer: {offer.postMoneyOwnershipPpm / 10_000}% after
-                  issuance.{" "}
+                  Your offer: {formatOwnershipPpm(offer.postMoneyOwnershipPpm)}{" "}
+                  after issuance.{" "}
                   {offer.selected
                     ? "Selected for confirmation."
                     : "Waiting for selection."}

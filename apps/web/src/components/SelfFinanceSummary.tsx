@@ -1,5 +1,12 @@
 import type { MatchSelfView } from "@interests/shared";
 import type React from "react";
+import {
+  formatBps,
+  formatCentsCompact,
+  formatOwnershipPpm,
+  objectiveLabel,
+  profileLabel,
+} from "../format";
 
 interface Props {
   self: MatchSelfView;
@@ -10,14 +17,6 @@ export const SelfFinanceSummary: React.FC<Props> = ({
   self,
   isFinal = false,
 }) => {
-  const formatCents = (amount: number): string =>
-    `$${(amount / 100).toLocaleString("en-US", {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    })}`;
-
-  const formatBps = (bps: number): string => `${(bps / 100).toFixed(2)}%`;
-
   return (
     <div
       style={{
@@ -60,7 +59,7 @@ export const SelfFinanceSummary: React.FC<Props> = ({
               }}
               data-testid="self-profile-id"
             >
-              ({self.profileId})
+              ({profileLabel(self)})
             </span>
           )}
         </div>
@@ -76,7 +75,8 @@ export const SelfFinanceSummary: React.FC<Props> = ({
             }}
             data-testid="self-selected-objective"
           >
-            Objective: <strong>{self.selectedObjectiveId}</strong>
+            Objective:{" "}
+            <strong>{objectiveLabel(self, self.selectedObjectiveId)}</strong>
           </div>
         )}
       </div>
@@ -101,7 +101,7 @@ export const SelfFinanceSummary: React.FC<Props> = ({
             }}
             data-testid="self-total-cash"
           >
-            {formatCents(self.cashCents)}
+            {formatCentsCompact(self.cashCents)}
           </div>
         </div>
 
@@ -120,7 +120,7 @@ export const SelfFinanceSummary: React.FC<Props> = ({
             }}
             data-testid="self-reserved-cash"
           >
-            {formatCents(self.reservedCashCents)}
+            {formatCentsCompact(self.reservedCashCents)}
           </div>
         </div>
 
@@ -136,7 +136,7 @@ export const SelfFinanceSummary: React.FC<Props> = ({
             }}
             data-testid="self-available-cash"
           >
-            {formatCents(self.availableCashCents)}
+            {formatCentsCompact(self.availableCashCents)}
           </div>
         </div>
       </div>
@@ -185,20 +185,21 @@ export const SelfFinanceSummary: React.FC<Props> = ({
               >
                 <span>
                   <strong>Business {asset.id}</strong> (
-                  {(asset.ownershipPpm / 10000).toFixed(0)}% ownership)
+                  {formatOwnershipPpm(asset.ownershipPpm)} ownership)
                 </span>
                 <span style={{ color: "var(--text-secondary)" }}>
-                  EV: {formatCents(asset.enterpriseValueCents)}
+                  EV: {formatCentsCompact(asset.enterpriseValueCents)}
                   {asset.companyCashCents !== undefined && (
                     <>
                       <br />
-                      Company cash: {formatCents(asset.companyCashCents)}
+                      Company cash: {formatCentsCompact(asset.companyCashCents)}
                     </>
                   )}
                   {asset.equityValueCents !== undefined && (
                     <>
                       <br />
-                      Company equity: {formatCents(asset.equityValueCents)}
+                      Company equity:{" "}
+                      {formatCentsCompact(asset.equityValueCents)}
                     </>
                   )}
                   {asset.incomeTreatment === "work-and-ownership" &&
@@ -208,12 +209,12 @@ export const SelfFinanceSummary: React.FC<Props> = ({
                       Expected work pay Q{asset.payoutQuarter}:{" "}
                       {asset.expectedWorkPayCents == null
                         ? "unavailable"
-                        : formatCents(asset.expectedWorkPayCents)}
+                        : formatCentsCompact(asset.expectedWorkPayCents)}
                       <br />
                       Expected payout Q{asset.payoutQuarter}:{" "}
                       {asset.expectedPayoutCents == null
                         ? "unavailable"
-                        : formatCents(asset.expectedPayoutCents)}
+                        : formatCentsCompact(asset.expectedPayoutCents)}
                     </>
                   ) : (
                     asset.payoutQuarter != null && (
@@ -222,7 +223,7 @@ export const SelfFinanceSummary: React.FC<Props> = ({
                         Expected payout Q{asset.payoutQuarter}:{" "}
                         {asset.expectedPayoutCents == null
                           ? "unavailable"
-                          : formatCents(asset.expectedPayoutCents)}
+                          : formatCentsCompact(asset.expectedPayoutCents)}
                       </>
                     )
                   )}
@@ -230,22 +231,24 @@ export const SelfFinanceSummary: React.FC<Props> = ({
                     <>
                       <br />
                       External management:{" "}
-                      {formatCents(asset.annualManagementCostCents ?? 0)} per
-                      year
+                      {formatCentsCompact(asset.annualManagementCostCents ?? 0)}{" "}
+                      per year
                     </>
                   )}
                   {(asset.workCompensationArrearsCents ?? 0) > 0 && (
                     <>
                       <br />
                       Unpaid work compensation:{" "}
-                      {formatCents(asset.workCompensationArrearsCents ?? 0)}
+                      {formatCentsCompact(
+                        asset.workCompensationArrearsCents ?? 0,
+                      )}
                     </>
                   )}
                   {(asset.operatingArrearsCents ?? 0) > 0 && (
                     <>
                       <br />
                       Company operating arrears:{" "}
-                      {formatCents(asset.operatingArrearsCents ?? 0)}
+                      {formatCentsCompact(asset.operatingArrearsCents ?? 0)}
                     </>
                   )}
                 </span>
@@ -267,10 +270,10 @@ export const SelfFinanceSummary: React.FC<Props> = ({
               key={payment.assetId}
               data-testid={`work-pay-${payment.assetId}`}
             >
-              Company work pay: received {formatCents(payment.paidCents)} of{" "}
-              {formatCents(payment.dueCents)} due
+              Company work pay: received {formatCentsCompact(payment.paidCents)}{" "}
+              of {formatCentsCompact(payment.dueCents)} due
               {payment.unpaidCents > 0
-                ? `; ${formatCents(payment.unpaidCents)} remains due`
+                ? `; ${formatCentsCompact(payment.unpaidCents)} remains due`
                 : ""}
               .
             </div>
@@ -281,18 +284,19 @@ export const SelfFinanceSummary: React.FC<Props> = ({
               data-testid={`business-payout-${payment.assetId}`}
             >
               Business {payment.assetId}: received{" "}
-              {formatCents(payment.amountCents)}.
+              {formatCentsCompact(payment.amountCents)}.
             </div>
           ))}
           <div>
-            Living costs: {formatCents(self.lastSettlement.livingPaidCents)}{" "}
-            paid of {formatCents(self.lastSettlement.livingDueCents)} due.
+            Living costs:{" "}
+            {formatCentsCompact(self.lastSettlement.livingPaidCents)} paid of{" "}
+            {formatCentsCompact(self.lastSettlement.livingDueCents)} due.
           </div>
           {(self.livingExpenseArrearsCents ?? 0) > 0 && (
             <div role="status">
               Unpaid living costs:{" "}
-              {formatCents(self.livingExpenseArrearsCents ?? 0)}. They remain
-              due in later quarters.
+              {formatCentsCompact(self.livingExpenseArrearsCents ?? 0)}. They
+              remain due in later quarters.
             </div>
           )}
           {self.lastSettlement.loanPayments.map((payment) => (
@@ -307,10 +311,10 @@ export const SelfFinanceSummary: React.FC<Props> = ({
                   : "Loan"}{" "}
               {payment.loanId}:{" "}
               {payment.role === "lender" ? "received" : "paid"}{" "}
-              {formatCents(payment.paidCents)} of{" "}
-              {formatCents(payment.dueCents)} due
+              {formatCentsCompact(payment.paidCents)} of{" "}
+              {formatCentsCompact(payment.dueCents)} due
               {payment.unpaidCents > 0 && (
-                <>; {formatCents(payment.unpaidCents)} remains overdue</>
+                <>; {formatCentsCompact(payment.unpaidCents)} remains overdue</>
               )}
               .
             </div>
@@ -376,20 +380,22 @@ export const SelfFinanceSummary: React.FC<Props> = ({
                   ({loan.counterpartyNickname})
                 </span>
                 <span style={{ color: "var(--text-secondary)" }}>
-                  {formatCents(loan.outstandingPrincipalCents)} @{" "}
+                  {formatCentsCompact(loan.outstandingPrincipalCents)} @{" "}
                   {formatBps(loan.annualRateBps)}
                   {!isFinal && loan.amountDueCents !== undefined && (
                     <>
                       <br />
-                      Due this quarter: {formatCents(loan.amountDueCents)}
+                      Due this quarter:{" "}
+                      {formatCentsCompact(loan.amountDueCents)}
                     </>
                   )}
                   {loan.status === "in-arrears" && (
                     <>
                       <br />
                       Overdue principal:{" "}
-                      {formatCents(loan.pastDuePrincipalCents ?? 0)}; unpaid
-                      interest: {formatCents(loan.unpaidInterestCents ?? 0)}
+                      {formatCentsCompact(loan.pastDuePrincipalCents ?? 0)};
+                      unpaid interest:{" "}
+                      {formatCentsCompact(loan.unpaidInterestCents ?? 0)}
                     </>
                   )}
                 </span>
