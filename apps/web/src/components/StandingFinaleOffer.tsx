@@ -4,7 +4,7 @@ import type {
   PursueFinaleCommandPayload,
 } from "@interests/shared";
 import { useState } from "react";
-import { money } from "./CareerPanel";
+import { formatBps, formatCentsCompact } from "../format";
 import { MarketLoanOffer } from "./MarketLoanOffer";
 
 const purchaseRoute = {
@@ -87,28 +87,28 @@ export function StandingFinaleOffer({
           {offer.quotes.map((quote) => (
             <details key={quote.route}>
               <summary>
-                {purchaseRoute[quote.route]} · {money(quote.cashRequiredCents)}{" "}
-                at closing
+                {purchaseRoute[quote.route]} ·{" "}
+                {formatCentsCompact(quote.cashRequiredCents)} at closing
               </summary>
               <dl>
                 <dt>Purchase price</dt>
-                <dd>{money(quote.askingPriceCents)}</dd>
+                <dd>{formatCentsCompact(quote.askingPriceCents)}</dd>
                 <dt>Purchase fee</dt>
-                <dd>{money(quote.purchaseFeeCents)}</dd>
+                <dd>{formatCentsCompact(quote.purchaseFeeCents)}</dd>
                 {quote.principalCents > 0 && (
                   <>
                     <dt>Mortgage principal</dt>
-                    <dd>{money(quote.principalCents)}</dd>
+                    <dd>{formatCentsCompact(quote.principalCents)}</dd>
                     <dt>Opening annual rate</dt>
-                    <dd>{(quote.annualRateBps / 100).toFixed(2)}%</dd>
+                    <dd>{formatBps(quote.annualRateBps)}</dd>
                     <dt>Scheduled quarterly payment</dt>
-                    <dd>{money(quote.quarterlyPaymentCents)}</dd>
+                    <dd>{formatCentsCompact(quote.quarterlyPaymentCents)}</dd>
                     <dt>Property reserve included at closing</dt>
-                    <dd>{money(quote.assetReserveCents)}</dd>
+                    <dd>{formatCentsCompact(quote.assetReserveCents)}</dd>
                   </>
                 )}
                 <dt>Personal reserve after closing</dt>
-                <dd>{money(quote.personalReserveCents)}</dd>
+                <dd>{formatCentsCompact(quote.personalReserveCents)}</dd>
               </dl>
               {!quote.canClose && (
                 <p>Your available cash or required reserves fall short.</p>

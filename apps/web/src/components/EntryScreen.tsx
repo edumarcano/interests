@@ -13,6 +13,7 @@ import {
   joinRoom,
   recoverRoom,
 } from "../api/client.js";
+import { formatCaughtError } from "../format";
 
 interface Props {
   onSuccess: (params: { roomCode: string; recoveryCode?: string }) => void;
@@ -82,7 +83,7 @@ export const EntryScreen: React.FC<Props> = ({
         recoveryCode: res.self.recoveryCode,
       });
     } catch (err: any) {
-      setError(err?.message || "Failed to create room");
+      setError(formatCaughtError(err, "Failed to create room"));
     } finally {
       setLoading(false);
     }
@@ -110,7 +111,7 @@ export const EntryScreen: React.FC<Props> = ({
         recoveryCode: res.self.recoveryCode,
       });
     } catch (err: any) {
-      setError(err?.message || "Failed to join room");
+      setError(formatCaughtError(err, "Failed to join room"));
     } finally {
       setLoading(false);
     }
@@ -140,7 +141,7 @@ export const EntryScreen: React.FC<Props> = ({
         roomCode: res.room.code,
       });
     } catch (err: any) {
-      setError(err?.message || "Failed to recover seat");
+      setError(formatCaughtError(err, "Failed to recover seat"));
     } finally {
       setLoading(false);
     }

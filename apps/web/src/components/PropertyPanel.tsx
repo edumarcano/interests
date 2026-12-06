@@ -5,28 +5,30 @@ import type {
   PropertyBankQuoteView,
 } from "@interests/shared";
 import { useState } from "react";
+import {
+  formatBps,
+  formatCaughtError,
+  formatCents,
+  formatCommandError,
+  formatOwnershipPpm,
+} from "../format";
 import { JointPropertyPanel } from "./JointPropertyPanel";
 import { PropertyAcquisitionPanel } from "./PropertyAcquisitionPanel";
 
-const money = (amount: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
-  }).format(amount / 100);
 function Terms({ quote }: { quote: PropertyBankQuoteView }) {
   return (
     <p>
       {quote.principalCents
-        ? `${quote.rateKind} ${(quote.annualRateBps / 100).toFixed(2)}% APR, ${quote.termQuarters} quarters; ${money(quote.quarterlyPaymentCents)}/quarter, first payment next quarter.`
+        ? `${quote.rateKind} ${formatBps(quote.annualRateBps)} APR, ${quote.termQuarters} quarters; ${formatCents(quote.quarterlyPaymentCents)}/quarter, first payment next quarter.`
         : "Cash purchase."}{" "}
-      Cash required {money(quote.cashRequiredCents)} including{" "}
-      {money(quote.feeCents)} fees and {money(quote.assetReserveCents)} property
-      reserve. Keep {money(quote.personalReserveCents)} in personal cash.{" "}
+      Cash required {formatCents(quote.cashRequiredCents)} including{" "}
+      {formatCents(quote.feeCents)} fees and{" "}
+      {formatCents(quote.assetReserveCents)} property reserve. Keep{" "}
+      {formatCents(quote.personalReserveCents)} in personal cash.{" "}
       {quote.principalCents > 0 && (
         <>
           Credit: {quote.creditGrade}, {quote.creditEnvironment}; maximum LTV{" "}
-          {(quote.maximumLtvBps / 100).toFixed(0)}%, minimum DSCR{" "}
+          {formatBps(quote.maximumLtvBps, { trim: true })}, minimum DSCR{" "}
           {(quote.minimumDscrBps / 10_000).toFixed(2)}×.
         </>
       )}
@@ -65,12 +67,10 @@ export function PropertyPanel({
     setError(null);
     try {
       const result = await onSendCommand(review.command);
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
       else setReview(null);
     } catch (error) {
-      setError(
-        error instanceof Error ? error.message : "Property action failed",
-      );
+      setError(formatCaughtError(error, "Property action failed"));
     } finally {
       setPending(false);
     }
@@ -129,20 +129,20 @@ export function PropertyPanel({
             <article key={position.assetId} className="property-card">
               <h4>Owned property {position.assetId}</h4>
               <p>
-                Ownership {((property?.ownershipPpm ?? 0) / 10_000).toFixed(1)}
-                %; value {money(property?.marketValueCents ?? 0)}; occupancy{" "}
-                {((property?.occupancyBps ?? 0) / 100).toFixed(1)}%; quarterly
-                NOI {money(property?.quarterlyNoiCents ?? 0)}.
+                Ownership {formatOwnershipPpm(property?.ownershipPpm ?? 0)};
+                value {formatCents(property?.marketValueCents ?? 0)}; occupancy{" "}
+                {formatBps(property?.occupancyBps ?? 0, { trim: true })};
+                quarterly NOI {formatCents(property?.quarterlyNoiCents ?? 0)}.
               </p>
               <p>
-                Property cash {money(position.cashCents)}; reserve target{" "}
-                {money(position.reserveTargetCents)}. Current bank payoff{" "}
-                {money(position.payoffCents)}.
+                Property cash {formatCents(position.cashCents)}; reserve target{" "}
+                {formatCents(position.reserveTargetCents)}. Current bank payoff{" "}
+                {formatCents(position.payoffCents)}.
               </p>
               <p>
-                Sale fee {money(position.saleFeeCents)}; net proceeds after bank
-                payoff {money(position.netSaleProceedsCents)}. Earned quarter
-                income stays with its entitled owners.
+                Sale fee {formatCents(position.saleFeeCents)}; net proceeds
+                after bank payoff {formatCents(position.netSaleProceedsCents)}.
+                Earned quarter income stays with its entitled owners.
               </p>
               <div className="property-buttons">
                 <button
@@ -151,7 +151,7 @@ export function PropertyPanel({
                   disabled={disabled || !position.canSell}
                   onClick={() =>
                     setReview({
-                      label: `Sell property for net ${money(position.netSaleProceedsCents)}`,
+                      label: `Sell property for net ${formatCents(position.netSaleProceedsCents)}`,
                       command: {
                         type: "SELL_PROPERTY",
                         assetId: position.assetId,
@@ -167,7 +167,7 @@ export function PropertyPanel({
                   disabled={disabled || !position.canRenovate}
                   onClick={() =>
                     setReview({
-                      label: `Renovate for ${money(position.renovationCostCents)}; rent +5%, occupancy up to +5 points, value +80% of cost. Improvements take effect next quarter.`,
+                      label: `Renovate for ${formatCents(position.renovationCostCents)}; rent +5%, occupancy up to +5 points, value +80% of cost. Improvements take effect next quarter.`,
                       command: {
                         type: "RENOVATE_PROPERTY",
                         assetId: position.assetId,
@@ -190,7 +190,7 @@ export function PropertyPanel({
                     }
                     onClick={() =>
                       setReview({
-                        label: `Fund property reserve with ${money(position.reserveTargetCents - position.cashCents)}`,
+                        label: `Fund property reserve with ${formatCents(position.reserveTargetCents - position.cashCents)}`,
                         command: {
                           type: "FUND_PROPERTY_RESERVE",
                           assetId: position.assetId,
@@ -246,10 +246,11 @@ export function PropertyPanel({
           <article className="property-card" key={offer.catalogueId}>
             <h4>{offer.name}</h4>
             <p>
-              NPC asking price {money(offer.askingPriceCents)}; scheduled rent{" "}
-              {money(offer.scheduledQuarterlyRentCents)}/quarter; occupancy{" "}
-              {(offer.occupancyBps / 100).toFixed(1)}%; operating expense ratio{" "}
-              {(offer.operatingExpenseRatioBps / 100).toFixed(1)}%.
+              NPC asking price {formatCents(offer.askingPriceCents)}; scheduled
+              rent {formatCents(offer.scheduledQuarterlyRentCents)}/quarter;
+              occupancy {formatBps(offer.occupancyBps, { trim: true })};
+              operating expense ratio{" "}
+              {formatBps(offer.operatingExpenseRatioBps, { trim: true })}.
             </p>
             <details>
               <summary>View cash and mortgage terms</summary>

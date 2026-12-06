@@ -1,5 +1,10 @@
 import type { MatchSelfView } from "@interests/shared";
-import { money } from "./CareerPanel";
+import {
+  formatBps,
+  formatCentsCompact,
+  formatOwnershipPpm,
+  objectiveLabel,
+} from "../format";
 
 function label(key: string) {
   return key
@@ -25,35 +30,39 @@ export function ObjectiveRequirements({
       <h2>Your private finances</h2>
       <p>
         {isFinal ? "Employment at closing:" : "Employment from next quarter:"}{" "}
-        {money(details.quarterlyIncomeCents)}; living costs:{" "}
-        {money(details.quarterlyLivingExpenseCents)} per quarter.
+        {formatCentsCompact(details.quarterlyIncomeCents)}; living costs:{" "}
+        {formatCentsCompact(details.quarterlyLivingExpenseCents)} per quarter.
       </p>
       <p>
         {isFinal ? "Final-quarter entitlement:" : "Earned this quarter:"}{" "}
-        {money(details.entitledQuarterlyIncomeCents)} employment;{" "}
-        {money(details.entitledQuarterlyLivingExpenseCents)} living costs due.
+        {formatCentsCompact(details.entitledQuarterlyIncomeCents)} employment;{" "}
+        {formatCentsCompact(details.entitledQuarterlyLivingExpenseCents)} living
+        costs due.
       </p>
       {details.formerWorkClaims?.map((claim) => (
         <p key={claim.assetId}>
-          Unpaid work from business {claim.assetId}: {money(claim.amountCents)}.
+          Unpaid work from business {claim.assetId}:{" "}
+          {formatCentsCompact(claim.amountCents)}.
         </p>
       ))}
       <h3>Public funds</h3>
       {details.publicMarkets.map((fund) => (
         <p key={fund.id}>
-          {fund.name ?? fund.id}: value {money(fund.valueCents)}; cost basis{" "}
-          {money(fund.basisCents)}.
+          {fund.name ?? fund.id}: value {formatCentsCompact(fund.valueCents)};
+          cost basis {formatCentsCompact(fund.basisCents)}.
         </p>
       ))}
       <h3>Properties</h3>
       {details.properties.length === 0 && <p>No properties.</p>}
       {details.properties.map((property) => (
         <p key={property.id}>
-          {property.id}: {property.ownershipPpm / 10000}% owned; whole property
-          value {money(property.marketValueCents)}; scheduled rent{" "}
-          {money(property.scheduledQuarterlyRentCents)}; occupancy{" "}
-          {property.occupancyBps / 100}%; whole property operating income{" "}
-          {money(property.quarterlyNoiCents)} per quarter.
+          {property.id}: {formatOwnershipPpm(property.ownershipPpm)} owned;
+          whole property value {formatCentsCompact(property.marketValueCents)};
+          scheduled rent{" "}
+          {formatCentsCompact(property.scheduledQuarterlyRentCents)}; occupancy{" "}
+          {formatBps(property.occupancyBps, { trim: true })}; whole property
+          operating income {formatCentsCompact(property.quarterlyNoiCents)} per
+          quarter.
         </p>
       ))}
       <h3>Private objective requirements</h3>
@@ -98,7 +107,7 @@ export function ObjectiveRequirements({
         )
         .map((requirement) => (
           <div key={requirement.objectiveId}>
-            <h4>{requirement.objectiveId}</h4>
+            <h4>{objectiveLabel(self, requirement.objectiveId)}</h4>
             <details>
               <summary>Inspect exact requirements</summary>
               <ul>
@@ -112,9 +121,9 @@ export function ObjectiveRequirements({
                     <dt>{label(key)}</dt>
                     <dd>
                       {key.endsWith("Cents")
-                        ? money(value)
+                        ? formatCentsCompact(value)
                         : key.endsWith("Bps")
-                          ? `${value / 100}%`
+                          ? formatBps(value, { trim: true })
                           : value}
                     </dd>
                   </div>

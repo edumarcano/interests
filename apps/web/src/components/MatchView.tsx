@@ -8,6 +8,7 @@ import type {
   SocketAckResult,
 } from "@interests/shared";
 import type React from "react";
+import { formatCommandError } from "../format";
 import { CareerPanel } from "./CareerPanel";
 import { FinishedMatchView } from "./FinishedMatchView";
 import { ObjectiveRequirements } from "./ObjectiveRequirements";
@@ -49,7 +50,7 @@ export const MatchView: React.FC<Props> = ({
   const handleResume = async () => {
     const res = await onResumeRoom();
     if (!res.ok) {
-      throw new Error(res.error.message || "Failed to resume match");
+      throw new Error(formatCommandError(res.error));
     }
   };
 

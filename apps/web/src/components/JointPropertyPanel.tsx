@@ -6,11 +6,14 @@ import type {
   PlayerCommand,
 } from "@interests/shared";
 import { useState } from "react";
+import {
+  formatBps,
+  formatCaughtError,
+  formatCents,
+  formatCommandError,
+  formatOwnershipPpm,
+} from "../format";
 
-const usd = (value: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    value / 100,
-  );
 const choices: readonly { label: string; terms: JointPropertyTerms }[] = [
   { label: "sale", terms: { kind: "sale" } },
   { label: "renovation", terms: { kind: "renovation" } },
@@ -51,12 +54,10 @@ export function JointPropertyPanel({
     setError(null);
     try {
       const result = await onSendCommand(command);
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
     } catch (error) {
       setError(
-        error instanceof Error
-          ? error.message
-          : "Property agreement could not be sent",
+        formatCaughtError(error, "Property agreement could not be sent"),
       );
     } finally {
       setPending(false);
@@ -119,16 +120,16 @@ export function JointPropertyPanel({
           {tx.quote.kind === "sale" ? (
             <>
               <p>
-                Sale price {usd(tx.quote.salePriceCents)}; fee{" "}
-                {usd(tx.quote.feeCents)}; bank payoff{" "}
-                {usd(tx.quote.payoffCents)}; net proceeds{" "}
-                {usd(tx.quote.netProceedsCents)}.
+                Sale price {formatCents(tx.quote.salePriceCents)}; fee{" "}
+                {formatCents(tx.quote.feeCents)}; bank payoff{" "}
+                {formatCents(tx.quote.payoffCents)}; net proceeds{" "}
+                {formatCents(tx.quote.netProceedsCents)}.
               </p>
               <ul>
                 {tx.participantIds.map((id) => (
                   <li key={id}>
                     {name(id)} receives{" "}
-                    {usd(
+                    {formatCents(
                       tx.quote.kind === "sale"
                         ? (tx.quote.proceedsByPlayer[id] ?? 0)
                         : 0,
@@ -142,30 +143,32 @@ export function JointPropertyPanel({
           ) : tx.quote.kind === "renovation" ? (
             <p>
               {name(tx.quote.payerPlayerId)} alone pays{" "}
-              {usd(tx.quote.cashRequiredCents)}. Effective Q
+              {formatCents(tx.quote.cashRequiredCents)}. Effective Q
               {tx.quote.effectiveQuarter}: rent +
-              {tx.quote.rentIncreaseBps / 100}%, occupancy +
-              {tx.quote.occupancyIncreaseBps / 100} percentage points, value +
-              {usd(tx.quote.valueIncreaseCents)}.
+              {formatBps(tx.quote.rentIncreaseBps, { trim: true })}, occupancy +
+              {formatBps(tx.quote.occupancyIncreaseBps, { trim: true })} points,
+              value +{formatCents(tx.quote.valueIncreaseCents)}.
             </p>
           ) : (
             <p>
               {name(tx.quote.payerPlayerId)} alone pays{" "}
-              {usd(tx.quote.cashRequiredCents)}, including{" "}
-              {usd(tx.quote.feeCents)} fees. Replacement principal{" "}
-              {usd(tx.quote.principalCents)} at {tx.quote.annualRateBps / 100}%{" "}
-              {tx.quote.rateKind}, {tx.quote.termQuarters} quarters;{" "}
-              {usd(tx.quote.quarterlyPaymentCents)}/quarter from Q
+              {formatCents(tx.quote.cashRequiredCents)}, including{" "}
+              {formatCents(tx.quote.feeCents)} fees. Replacement principal{" "}
+              {formatCents(tx.quote.principalCents)} at{" "}
+              {formatBps(tx.quote.annualRateBps)} {tx.quote.rateKind},{" "}
+              {tx.quote.termQuarters} quarters;{" "}
+              {formatCents(tx.quote.quarterlyPaymentCents)}/quarter from Q
               {tx.quote.firstDueQuarter}. Property reserve{" "}
-              {usd(tx.quote.assetReserveCents)}. No cash out or personal
+              {formatCents(tx.quote.assetReserveCents)}. No cash out or personal
               guarantee.
             </p>
           )}
-          <p>Your cash commitment: {usd(tx.yourCashRequiredCents)}.</p>
+          <p>Your cash commitment: {formatCents(tx.yourCashRequiredCents)}.</p>
           <ul>
             {tx.participantIds.map((id) => (
               <li key={id}>
-                {name(id)} ({(tx.ownershipByPlayerPpm[id] ?? 0) / 10_000}%):{" "}
+                {name(id)} (
+                {formatOwnershipPpm(tx.ownershipByPlayerPpm[id] ?? 0)}):{" "}
                 {tx.confirmedPlayerIds.includes(id)
                   ? "confirmed"
                   : "awaiting confirmation"}

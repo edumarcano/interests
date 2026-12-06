@@ -1,6 +1,7 @@
 import type { PauseReason } from "@interests/shared";
 import type React from "react";
 import { useState } from "react";
+import { formatCaughtError } from "../format";
 
 interface Props {
   reasons: readonly PauseReason[];
@@ -45,7 +46,7 @@ export const PauseBanner: React.FC<Props> = ({
       setError(null);
       await onResume();
     } catch (err: any) {
-      setError(err?.message || "Failed to resume game");
+      setError(formatCaughtError(err, "Failed to resume game"));
     } finally {
       setResuming(false);
     }

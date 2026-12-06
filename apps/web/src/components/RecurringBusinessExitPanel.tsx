@@ -5,14 +5,8 @@ import type {
   RecurringBusinessExitQuote,
 } from "@interests/shared";
 import { useEffect, useState } from "react";
+import { formatCaughtError, formatCents, formatCommandError } from "../format";
 
-const money = (value: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value / 100);
 export function RecurringBusinessExitPanel({
   match,
   isPaused,
@@ -55,13 +49,11 @@ export function RecurringBusinessExitPanel({
       const result = await onSendCommand(
         pursueFinale ? { type: "PURSUE_FINALE", action } : action,
       );
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
       else setReview(null);
     } catch (cause) {
       setError(
-        cause instanceof Error
-          ? cause.message
-          : "Sale failed. Review the current quote.",
+        formatCaughtError(cause, "Sale failed. Review the current quote."),
       );
     } finally {
       setPending(false);
@@ -84,9 +76,9 @@ export function RecurringBusinessExitPanel({
       ) : (
         <>
           <p>
-            Fixed operating bid {money(quote.operatingEnterpriseBidCents)}{" "}
+            Fixed operating bid {formatCents(quote.operatingEnterpriseBidCents)}{" "}
             against the matched operating reference{" "}
-            {money(quote.referenceEnterpriseValueCents)}.
+            {formatCents(quote.referenceEnterpriseValueCents)}.
           </p>
           <button
             type="button"
@@ -108,22 +100,22 @@ export function RecurringBusinessExitPanel({
         >
           <p>
             Company {review.assetId}. Gross buyer consideration{" "}
-            {money(review.grossConsiderationCents)}, including{" "}
-            {money(review.companyCashIncludedCents)} company cash once.
+            {formatCents(review.grossConsiderationCents)}, including{" "}
+            {formatCents(review.companyCashIncludedCents)} company cash once.
           </p>
           <p>
-            Sale fee {money(review.saleFeeCents)}; exact bank payoff{" "}
-            {money(review.bankPayoffCents)}, including{" "}
-            {money(review.bankInterestPaidCents)} earned interest.
+            Sale fee {formatCents(review.saleFeeCents)}; exact bank payoff{" "}
+            {formatCents(review.bankPayoffCents)}, including{" "}
+            {formatCents(review.bankInterestPaidCents)} earned interest.
           </p>
           <p>
-            Operating claims {money(review.operatingArrearsPaidCents)}; worker
-            claims {money(review.workArrearsPaidCents)}. These are paid before
-            owner proceeds.
+            Operating claims {formatCents(review.operatingArrearsPaidCents)};
+            worker claims {formatCents(review.workArrearsPaidCents)}. These are
+            paid before owner proceeds.
           </p>
           <p>
-            Your net sale proceeds: {money(review.sellerNetCents)}. Any separate
-            earned worker claim is paid to that worker.
+            Your net sale proceeds: {formatCents(review.sellerNetCents)}. Any
+            separate earned worker claim is paid to that worker.
           </p>
           <button
             type="button"

@@ -5,6 +5,13 @@ import type {
 } from "@interests/shared";
 import type React from "react";
 import { useState } from "react";
+import {
+  formatCaughtError,
+  formatCents,
+  formatCommandError,
+  humanizeSlug,
+  profileLabel,
+} from "../format";
 
 interface Props {
   match: MatchPlayerView;
@@ -16,16 +23,16 @@ export const ObjectiveSelection: React.FC<Props> = ({
   onSendCommand,
 }) => {
   const self = match.self;
-  const profileName = self.profile?.name ?? self.profileId;
+  const profileName = profileLabel(self);
   const offeredObjectives = self.offeredObjectives ?? [
     {
       id: self.offeredObjectiveIds[0] ?? "",
-      name: self.offeredObjectiveIds[0] ?? "",
+      name: humanizeSlug(self.offeredObjectiveIds[0] ?? ""),
       family: "unknown",
     },
     {
       id: self.offeredObjectiveIds[1] ?? "",
-      name: self.offeredObjectiveIds[1] ?? "",
+      name: humanizeSlug(self.offeredObjectiveIds[1] ?? ""),
       family: "unknown",
     },
   ];
@@ -52,10 +59,10 @@ export const ObjectiveSelection: React.FC<Props> = ({
         objectiveId: chosenObjectiveId,
       });
       if (!res.ok) {
-        setError(res.error.message || "Failed to choose objective");
+        setError(formatCommandError(res.error));
       }
     } catch (err: any) {
-      setError(err?.message || "Failed to submit command");
+      setError(formatCaughtError(err, "Failed to submit command"));
     } finally {
       setSubmitting(false);
     }
@@ -106,8 +113,7 @@ export const ObjectiveSelection: React.FC<Props> = ({
                 marginTop: "0.2rem",
               }}
             >
-              Starting Cash: $
-              {(self.profile.startingCashCents / 100).toLocaleString()}
+              Starting Cash: {formatCents(self.profile.startingCashCents)}
             </div>
           )}
         </div>

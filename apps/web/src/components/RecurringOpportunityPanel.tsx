@@ -6,7 +6,12 @@ import type {
   SetFocusCommandPayload,
 } from "@interests/shared";
 import { useEffect, useState } from "react";
-import { money } from "./CareerPanel";
+import {
+  formatBps,
+  formatCaughtError,
+  formatCentsCompact,
+  formatCommandError,
+} from "../format";
 import { MarketLoanOffer } from "./MarketLoanOffer";
 import { RecurringAcquisitionPanel } from "./RecurringAcquisitionPanel";
 import { RecurringBusinessExitPanel } from "./RecurringBusinessExitPanel";
@@ -33,24 +38,24 @@ function Facts({ facts }: { facts: RecurringOpportunityFacts }) {
   return facts.kind === "business" ? (
     <dl data-testid="recurring-facts">
       <dt>Annual revenue</dt>
-      <dd>{money(facts.annualRevenueCents)}</dd>
+      <dd>{formatCentsCompact(facts.annualRevenueCents)}</dd>
       <dt>Annual operating profit after necessary labor</dt>
-      <dd>{money(facts.annualOperatingProfitCents)}</dd>
+      <dd>{formatCentsCompact(facts.annualOperatingProfitCents)}</dd>
       <dt>Operating enterprise value</dt>
-      <dd>{money(facts.enterpriseValueCents)}</dd>
+      <dd>{formatCentsCompact(facts.enterpriseValueCents)}</dd>
       <dt>Business debt</dt>
-      <dd>{money(facts.debtPrincipalCents)}</dd>
+      <dd>{formatCentsCompact(facts.debtPrincipalCents)}</dd>
     </dl>
   ) : (
     <dl data-testid="recurring-facts">
       <dt>Market value</dt>
-      <dd>{money(facts.marketValueCents)}</dd>
+      <dd>{formatCentsCompact(facts.marketValueCents)}</dd>
       <dt>Scheduled quarterly rent</dt>
-      <dd>{money(facts.scheduledQuarterlyRentCents)}</dd>
+      <dd>{formatCentsCompact(facts.scheduledQuarterlyRentCents)}</dd>
       <dt>Occupancy</dt>
-      <dd>{(facts.occupancyBps / 100).toFixed(2)}%</dd>
+      <dd>{formatBps(facts.occupancyBps)}</dd>
       <dt>Operating expenses / effective rent</dt>
-      <dd>{(facts.operatingExpenseRatioBps / 100).toFixed(2)}%</dd>
+      <dd>{formatBps(facts.operatingExpenseRatioBps)}</dd>
     </dl>
   );
 }
@@ -92,15 +97,13 @@ export function RecurringOpportunityPanel({
     try {
       const result = await onSendCommand(command);
       if (!result.ok) {
-        const { message } = result.error;
         setError(
-          kind === "fund" ? (fundingErrors[message] ?? message) : message,
+          (kind === "fund" ? fundingErrors[result.error.message] : undefined) ??
+            formatCommandError(result.error),
         );
       }
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Command failed. Try again.",
-      );
+      setError(formatCaughtError(cause, "Command failed. Try again."));
     } finally {
       setPending(null);
     }
@@ -132,7 +135,7 @@ export function RecurringOpportunityPanel({
           {card.action === "npc-business-exit"
             ? "Fixed buyer operating bid"
             : "Asking amount"}
-          : {money(card.askingPriceCents)}
+          : {formatCentsCompact(card.askingPriceCents)}
         </p>
       )}
       {card.status === "completed" ? (
@@ -200,8 +203,9 @@ export function RecurringOpportunityPanel({
         card.investigationFeeCents > 0 && (
           <>
             <p>
-              Optional investigation costs {money(card.investigationFeeCents)}.
-              It reveals existing facts and the fee remains spent if you pass.
+              Optional investigation costs{" "}
+              {formatCentsCompact(card.investigationFeeCents)}. It reveals
+              existing facts and the fee remains spent if you pass.
             </p>
             <button
               type="button"
@@ -217,7 +221,7 @@ export function RecurringOpportunityPanel({
             >
               {pending === "investigate"
                 ? "Investigating…"
-                : `Investigate for ${money(card.investigationFeeCents)}`}
+                : `Investigate for ${formatCentsCompact(card.investigationFeeCents)}`}
             </button>
             {negotiatingPurchase && (
               <p>Investigation is paused while your shared purchase is open.</p>

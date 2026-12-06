@@ -13,6 +13,7 @@ import {
   rotateRecoveryCode,
   startMatch,
 } from "../api/client.js";
+import { formatCaughtError } from "../format";
 
 interface Props {
   room: RoomLobbyView;
@@ -102,7 +103,7 @@ export const LobbyView: React.FC<Props> = ({
         onMatchStarted?.(res.match);
       }
     } catch (err: any) {
-      setError(err?.message || "Failed to start match");
+      setError(formatCaughtError(err, "Failed to start match"));
       setStarting(false);
     }
   };
@@ -114,7 +115,7 @@ export const LobbyView: React.FC<Props> = ({
       const res = await rotateRecoveryCode(room.code);
       onRecoveryCodeRotated(res.recoveryCode);
     } catch (err: any) {
-      setError(err?.message || "Failed to rotate recovery code");
+      setError(formatCaughtError(err, "Failed to rotate recovery code"));
     } finally {
       setRotating(false);
     }

@@ -5,15 +5,15 @@ import type {
   PlayerCommand,
 } from "@interests/shared";
 import { useRef, useState } from "react";
-import { scaledInput } from "./capitalInput";
+import {
+  formatBps,
+  formatCents,
+  formatCommandError,
+  formatOwnershipPpm,
+  parseDollarsToCents,
+  parsePercentToPpm,
+} from "../format";
 import { type FundingDraft, FundingSlotEditor } from "./FundingSlotEditor";
-
-const money = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
-const usd = (cents: number) => money.format(cents / 100);
-const percent = (units: number) => `${units / 10_000}%`;
 
 interface Props {
   readonly match: MatchPlayerView;
@@ -71,7 +71,7 @@ export function BusinessCapitalPanel({
     setError(null);
     try {
       const result = await onSendCommand(command);
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
       else setDraft(null);
     } catch {
       setError("The action could not be sent. Try again.");
@@ -101,7 +101,7 @@ export function BusinessCapitalPanel({
     if (mode === "request-equity") {
       const requests = [];
       for (const row of fundingDrafts) {
-        const amountCents = scaledInput(row.amount, 100, 2);
+        const amountCents = parseDollarsToCents(row.amount);
         if (!amountCents) return null;
         requests.push({
           amountCents,
@@ -116,8 +116,8 @@ export function BusinessCapitalPanel({
       for (const player of match.players) {
         const row = rows[player.playerId];
         if (!row || (!row.amount && !row.stake)) continue;
-        const amountCents = scaledInput(row.amount, 100, 2);
-        const postMoneyOwnershipPpm = scaledInput(row.stake, 10_000, 4);
+        const amountCents = parseDollarsToCents(row.amount);
+        const postMoneyOwnershipPpm = parsePercentToPpm(row.stake);
         if (
           !amountCents ||
           !postMoneyOwnershipPpm ||
@@ -132,14 +132,14 @@ export function BusinessCapitalPanel({
       }
       return contributions.length ? { kind: mode, contributions } : null;
     }
-    const amountCents = scaledInput(amount, 100, 2);
+    const amountCents = parseDollarsToCents(amount);
     if (!amountCents) return null;
     if (mode === "company-expansion")
       return { kind: mode, investmentCents: amountCents };
-    const ownershipPpm = scaledInput(stake, 10_000, 4);
+    const ownershipPpm = parsePercentToPpm(stake);
     const loanRequests = [];
     for (const row of fundingDrafts) {
-      const principalCents = scaledInput(row.amount, 100, 2);
+      const principalCents = parseDollarsToCents(row.amount);
       if (!principalCents || row.invitedId === buyer) return null;
       loanRequests.push({
         principalCents,
@@ -224,7 +224,8 @@ export function BusinessCapitalPanel({
                 // biome-ignore lint/suspicious/noArrayIndexKey: Frozen funding slots are identified by their position.
                 <div key={slot}>
                   <p>
-                    Investment {slot + 1}: {usd(request.amountCents)} from{" "}
+                    Investment {slot + 1}: {formatCents(request.amountCents)}{" "}
+                    from{" "}
                     {request.invitedInvestorId
                       ? name(request.invitedInvestorId)
                       : "any eligible investor"}
@@ -236,8 +237,8 @@ export function BusinessCapitalPanel({
                       <div key={offer.investorPlayerId}>
                         <p>
                           {name(offer.investorPlayerId)} asks for{" "}
-                          {percent(offer.postMoneyOwnershipPpm)} after issuance.{" "}
-                          {offer.selected && "Selected."}
+                          {formatOwnershipPpm(offer.postMoneyOwnershipPpm)}{" "}
+                          after issuance. {offer.selected && "Selected."}
                         </p>
                         {tx.initiatorPlayerId === ownId && !offer.selected && (
                           <button
@@ -272,8 +273,9 @@ export function BusinessCapitalPanel({
           {tx.terms.kind === "secondary-stake-sale" && (
             <p>
               {name(tx.terms.sellerPlayerId)} sells{" "}
-              {percent(tx.terms.ownershipPpm)} to {name(tx.terms.buyerPlayerId)}{" "}
-              for {usd(tx.terms.priceCents)} before fees. Sale fee: 3%.
+              {formatOwnershipPpm(tx.terms.ownershipPpm)} to{" "}
+              {name(tx.terms.buyerPlayerId)} for{" "}
+              {formatCents(tx.terms.priceCents)} before fees. Sale fee: 3%.
             </p>
           )}
           {tx.terms.kind === "secondary-stake-sale" &&
@@ -284,7 +286,8 @@ export function BusinessCapitalPanel({
                   // biome-ignore lint/suspicious/noArrayIndexKey: Frozen contract slots are identified by their position.
                   <div key={slot}>
                     <p>
-                      Loan {slot + 1}: {usd(request.principalCents)} from{" "}
+                      Loan {slot + 1}: {formatCents(request.principalCents)}{" "}
+                      from{" "}
                       {request.invitedLenderId
                         ? name(request.invitedLenderId)
                         : "any eligible lender"}
@@ -296,7 +299,7 @@ export function BusinessCapitalPanel({
                         <div key={offer.lenderPlayerId}>
                           <p>
                             {name(offer.lenderPlayerId)}:{" "}
-                            {(offer.annualRateBps / 100).toFixed(2)}% APR for{" "}
+                            {formatBps(offer.annualRateBps)} APR for{" "}
                             {offer.termQuarters} quarters.{" "}
                             {offer.selected && "Selected."}
                           </p>
@@ -335,8 +338,9 @@ export function BusinessCapitalPanel({
             <ul>
               {tx.terms.contributions.map((item) => (
                 <li key={item.playerId}>
-                  {name(item.playerId)} invests {usd(item.amountCents)} in the
-                  company for {percent(item.postMoneyOwnershipPpm)} after
+                  {name(item.playerId)} invests {formatCents(item.amountCents)}{" "}
+                  in the company for{" "}
+                  {formatOwnershipPpm(item.postMoneyOwnershipPpm)} after
                   issuance. Current stakes shrink proportionally.
                 </li>
               ))}
@@ -344,14 +348,14 @@ export function BusinessCapitalPanel({
           )}
           {tx.terms.kind === "company-expansion" && (
             <p>
-              Spend {usd(tx.terms.investmentCents)} from company cash. Higher
-              operating profit starts next quarter.
+              Spend {formatCents(tx.terms.investmentCents)} from company cash.
+              Higher operating profit starts next quarter.
             </p>
           )}
           {tx.yourContributionCents > 0 && (
             <p>
               Your total cash needed, including any fees:{" "}
-              {usd(tx.yourContributionCents)}.
+              {formatCents(tx.yourContributionCents)}.
             </p>
           )}
           <p>
@@ -420,7 +424,8 @@ export function BusinessCapitalPanel({
         companies.map((asset) => (
           <div key={asset.id}>
             <p>
-              Business {asset.id} · {percent(asset.ownershipPpm)} owned
+              Business {asset.id} · {formatOwnershipPpm(asset.ownershipPpm)}{" "}
+              owned
             </p>
             <button
               type="button"
@@ -577,8 +582,8 @@ export function BusinessCapitalPanel({
           )}
           {ownerContribution > 0 && (
             <p>
-              This expansion also uses {usd(ownerContribution)} of your personal
-              cash. The extra annual profit starts next quarter.
+              This expansion also uses {formatCents(ownerContribution)} of your
+              personal cash. The extra annual profit starts next quarter.
               {ownerContribution > match.self.availableCashCents &&
                 " Your available cash falls short."}
             </p>

@@ -7,8 +7,18 @@ import type {
   SharedRecurringAcquisitionTerms,
 } from "@interests/shared";
 import { useState } from "react";
-import { money } from "./CareerPanel";
-import { scaledInput } from "./capitalInput";
+import {
+  bpsToPercentInput,
+  centsToDollarsInput,
+  formatBps,
+  formatCentsCompact,
+  formatCommandError,
+  formatOwnershipPpm,
+  parseDollarsToCents,
+  parsePercentToBps,
+  parsePercentToPpm,
+  ppmToPercentInput,
+} from "../format";
 
 interface Props {
   match: MatchPlayerView;
@@ -35,28 +45,28 @@ export function SharedRecurringAcquisitionDraft({
   const tx = match.sharedRecurringAcquisition;
   const [partner, setPartner] = useState(tx?.terms.partnerPlayerId ?? "");
   const [cash, setCash] = useState(
-    tx ? String(tx.terms.leadCashCents / 100) : "",
+    tx ? centsToDollarsInput(tx.terms.leadCashCents) : "",
   );
   const [ownership, setOwnership] = useState(
     tx?.terms.partnerOwnershipPpm
-      ? String(tx.terms.partnerOwnershipPpm / 10_000)
+      ? ppmToPercentInput(tx.terms.partnerOwnershipPpm)
       : "",
   );
   const [funding, setFunding] = useState<"equity" | "player-loan">(
     tx?.terms.playerLoan ? "player-loan" : "equity",
   );
   const [rate, setRate] = useState(
-    tx?.terms.playerLoan ? String(tx.terms.playerLoan.annualRateBps / 100) : "",
+    tx?.terms.playerLoan
+      ? bpsToPercentInput(tx.terms.playerLoan.annualRateBps)
+      : "",
   );
   const [term, setTerm] = useState(tx?.terms.playerLoan?.termQuarters ?? 4);
   const [route, setRoute] = useState(tx?.terms.route ?? routes[0] ?? "cash");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const leadCash = scaledInput(cash, 100, 2);
-  const partnerOwnership = scaledInput(ownership, 10_000, 4);
-  const annualRateBps = /^0+(?:\.0{1,2})?$/.test(rate.trim())
-    ? 0
-    : scaledInput(rate, 100, 2);
+  const leadCash = parseDollarsToCents(cash);
+  const partnerOwnership = parsePercentToPpm(ownership);
+  const annualRateBps = parsePercentToBps(rate, { allowZero: true });
   const hasValidTerms =
     funding === "equity"
       ? Boolean(partnerOwnership && partnerOwnership < 1_000_000)
@@ -89,7 +99,7 @@ export function SharedRecurringAcquisitionDraft({
             }
           : { type: "OPEN_SHARED_RECURRING_ACQUISITION", terms },
       );
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
     } catch {
       setError("The proposal could not be sent. Try again.");
     } finally {
@@ -247,7 +257,7 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
         transactionId: tx.id,
         expectedTermsRevision: tx.termsRevision,
       });
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
     } catch {
       setError("The purchase response could not be sent. Try again.");
     } finally {
@@ -258,46 +268,56 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
     <section aria-label="Shared opportunity purchase" className="card">
       <h3>Shared purchase of {tx.name}</h3>
       <p>
-        Price {money(tx.quote.askingPriceCents)} · Fee{" "}
-        {money(tx.quote.purchaseFeeCents)}
+        Price {formatCentsCompact(tx.quote.askingPriceCents)} · Fee{" "}
+        {formatCentsCompact(tx.quote.purchaseFeeCents)}
       </p>
       {playerLoan ? (
         <>
           <p>
-            {lead?.nickname} contributes {money(leadCashCents)} and retains all
-            ownership.
+            {lead?.nickname} contributes {formatCentsCompact(leadCashCents)} and
+            retains all ownership.
           </p>
           <p>
-            {partner?.nickname} lends {money(partnerCash)} at{" "}
-            {(playerLoan.annualRateBps / 100).toFixed(2)}% fixed APR. Repayment
-            starts next quarter.
+            {partner?.nickname} lends {formatCentsCompact(partnerCash)} at{" "}
+            {formatBps(playerLoan.annualRateBps)} fixed APR. Repayment starts
+            next quarter.
           </p>
-          <p>Installments {tx.playerLoanPayments?.map(money).join(", ")}.</p>
+          <p>
+            Installments{" "}
+            {tx.playerLoanPayments
+              ?.map((cents) => formatCentsCompact(cents))
+              .join(", ")}
+            .
+          </p>
         </>
       ) : (
         <>
           <p>
-            {lead?.nickname} contributes {money(leadCashCents)} for{" "}
-            {(100 - partnerOwnershipPpm / 10_000).toFixed(4)}% ownership.
+            {lead?.nickname} contributes {formatCentsCompact(leadCashCents)} for{" "}
+            {formatOwnershipPpm(1_000_000 - partnerOwnershipPpm)} ownership.
           </p>
           <p>
-            {partner?.nickname} contributes {money(partnerCash)} for{" "}
-            {(partnerOwnershipPpm / 10_000).toFixed(4)}% ownership.
+            {partner?.nickname} contributes {formatCentsCompact(partnerCash)}{" "}
+            for {formatOwnershipPpm(partnerOwnershipPpm)} ownership.
           </p>
         </>
       )}
       {tx.quote.principalCents > 0 && (
         <p>
-          {routeNames[tx.quote.route]} funds {money(tx.quote.principalCents)} at{" "}
-          {(tx.quote.annualRateBps / 100).toFixed(2)}% APR. The asset pays{" "}
-          {money(tx.quote.quarterlyPaymentCents)} each quarter over{" "}
+          {routeNames[tx.quote.route]} funds{" "}
+          {formatCentsCompact(tx.quote.principalCents)} at{" "}
+          {formatBps(tx.quote.annualRateBps)} APR. The asset pays{" "}
+          {formatCentsCompact(tx.quote.quarterlyPaymentCents)} each quarter over{" "}
           {tx.quote.termQuarters} quarters and retains{" "}
-          {money(tx.quote.assetReserveCents)}.
+          {formatCentsCompact(tx.quote.assetReserveCents)}.
         </p>
       )}
       <p>{tx.confirmedPlayerIds.length} of 2 participants confirmed.</p>
       {!isConfirmed && match.self.availableCashCents < ownContribution && (
-        <p>You need {money(ownContribution)} in unreserved cash to confirm.</p>
+        <p>
+          You need {formatCentsCompact(ownContribution)} in unreserved cash to
+          confirm.
+        </p>
       )}
       <button
         type="button"

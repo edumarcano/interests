@@ -33,7 +33,16 @@ function match(): MatchPlayerView {
       playerId: actor,
       profileId: "corporate-climber",
       offeredObjectiveIds: ["executive-owner", "independent"],
+      offeredObjectives: [
+        { id: "executive-owner", name: "Executive Owner", family: "career" },
+        { id: "independent", name: "Independent Operator", family: "career" },
+      ],
       selectedObjectiveId: "executive-owner",
+      selectedObjective: {
+        id: "executive-owner",
+        name: "Executive Owner",
+        family: "career",
+      },
       cashCents: 2_000_000,
       reservedCashCents: 0,
       availableCashCents: 2_000_000,
@@ -143,8 +152,11 @@ it("shows failures and allows retry after a rejected acceptance", async () => {
   });
   fireEvent.click(button);
   await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toBe("STALE_REVISION"),
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The game moved on while you were deciding. Review the latest state and try again.",
+    ),
   );
+  expect(screen.getByRole("alert").textContent).not.toContain("STALE_REVISION");
   expect((button as HTMLButtonElement).disabled).toBe(false);
 });
 it("renders private fund values/basis, property details and only the selected exact objective requirements", () => {
@@ -155,16 +167,17 @@ it("renders private fund values/basis, property details and only the selected ex
   ).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Public funds" })).toBeTruthy();
   expect(screen.getAllByText(/cost basis/)).toHaveLength(3);
+  expect(screen.getByRole("heading", { name: "Executive Owner" })).toBeTruthy();
   expect(
-    screen.getByRole("heading", { name: view.self.selectedObjectiveId! }),
-  ).toBeTruthy();
+    screen.queryByRole("heading", { name: view.self.selectedObjectiveId! }),
+  ).toBeNull();
   expect(screen.getByText(/Missing quarters count as zero/)).toBeTruthy();
   fireEvent.click(screen.getByText("Inspect exact requirements"));
   expect(screen.getByText("Executive career tier required.")).toBeTruthy();
-  const unselected = view.self.offeredObjectiveIds.find(
-    (id) => id !== view.self.selectedObjectiveId,
-  )!;
-  expect(screen.queryByRole("heading", { name: unselected })).toBeNull();
+  expect(
+    screen.queryByRole("heading", { name: "Independent Operator" }),
+  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: "independent" })).toBeNull();
 });
 
 it("shows the authoritative executive purchase fee and total funding requirement before acceptance", () => {
