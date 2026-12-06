@@ -398,7 +398,10 @@ export function BusinessCapitalPanel({
                 match.self,
                 tx.terms.kind === "company-expansion"
                   ? ["founder", "deal-maker"]
-                  : ["deal-maker"],
+                  : tx.terms.kind === "secondary-stake-sale" &&
+                      tx.terms.sellerPlayerId === match.self.playerId
+                    ? ["deal-maker"]
+                    : [],
               )
                 ? () =>
                     void send({

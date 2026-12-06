@@ -161,6 +161,8 @@ export interface CareerOfferView {
     readonly ownershipPpm: number;
   };
   readonly affordable: boolean;
+  /** One-time ownership grant already used; offer is valid only as the Executive Owner finale. */
+  readonly finaleOnly?: boolean;
   readonly tradeoff: string;
 }
 

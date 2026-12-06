@@ -200,7 +200,10 @@ export function JointPropertyPanel({
             onClose={() => send(bound("CLOSE_TRANSACTION"))}
             onCancel={() => send(bound("CANCEL_TRANSACTION"))}
             onCloseAsFinale={
-              canOfferDealFinale(match.self, ["deal-maker"])
+              canOfferDealFinale(
+                match.self,
+                tx.terms.kind === "sale" ? ["deal-maker"] : [],
+              )
                 ? () =>
                     send({
                       type: "PURSUE_FINALE",

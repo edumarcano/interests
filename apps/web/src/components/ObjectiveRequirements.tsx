@@ -108,9 +108,9 @@ export function ObjectiveRequirements({
       {details.properties.length === 0 && <p>No properties.</p>}
       {details.properties.map((property) => (
         <p key={property.id}>
-          {property.id}: {formatOwnershipPpm(property.ownershipPpm)} owned;
-          whole property value {formatCentsCompact(property.marketValueCents)};
-          scheduled rent{" "}
+          {property.displayName ?? property.id}:{" "}
+          {formatOwnershipPpm(property.ownershipPpm)} owned; whole property
+          value {formatCentsCompact(property.marketValueCents)}; scheduled rent{" "}
           {formatCentsCompact(property.scheduledQuarterlyRentCents)}; occupancy{" "}
           {formatBps(property.occupancyBps, { trim: true })}; whole property
           operating income {formatCentsCompact(property.quarterlyNoiCents)} per

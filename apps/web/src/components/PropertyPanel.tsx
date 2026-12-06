@@ -52,6 +52,7 @@ export function PropertyPanel({
   const [review, setReview] = useState<{
     label: string;
     command: PlayerCommand;
+    finaleLabel?: string;
     quote?: PropertyBankQuoteView;
   } | null>(null);
   const disabled =
@@ -64,12 +65,42 @@ export function PropertyPanel({
     !!match.businessCapital ||
     !!match.businessAuction ||
     match.round?.activeSpotlightPlayerId !== match.self.playerId;
-  async function confirm() {
+  const objectiveId = match.self.selectedObjectiveId;
+  const evaluation = match.self.financialDetails.objectiveEvaluation;
+  const finaleEligible =
+    evaluation?.status === "eligible" && evaluation.objectiveId === objectiveId;
+  const withFinale = (r: {
+    label: string;
+    command: PlayerCommand;
+    quote?: PropertyBankQuoteView;
+  }) => {
+    let finaleLabel: string | undefined;
+    if (finaleEligible) {
+      if (
+        r.command.type === "BUY_PROPERTY" &&
+        (objectiveId === "property-magnate" || objectiveId === "deal-maker")
+      )
+        finaleLabel = "Confirm purchase as Finale";
+      else if (
+        r.command.type === "SELL_PROPERTY" &&
+        objectiveId === "deal-maker"
+      )
+        finaleLabel = "Confirm sale as Finale";
+    }
+    return finaleLabel ? { ...r, finaleLabel } : r;
+  };
+  async function confirm(finale = false) {
     if (!review || disabled) return;
     setPending(true);
     setError(null);
     try {
-      const result = await onSendCommand(review.command);
+      const command: PlayerCommand =
+        finale &&
+        (review.command.type === "BUY_PROPERTY" ||
+          review.command.type === "SELL_PROPERTY")
+          ? { type: "PURSUE_FINALE", action: review.command }
+          : review.command;
+      const result = await onSendCommand(command);
       if (!result.ok) setError(formatCommandError(result.error));
       else setReview(null);
     } catch (error) {
@@ -113,10 +144,22 @@ export function PropertyPanel({
             className="btn-secondary"
             type="button"
             disabled={disabled}
-            onClick={confirm}
+            onClick={() => void confirm()}
           >
             {pending ? "Closing…" : "Confirm property action"}
           </button>{" "}
+          {review.finaleLabel && (
+            <>
+              <button
+                className="btn-gold"
+                type="button"
+                disabled={disabled}
+                onClick={() => void confirm(true)}
+              >
+                {review.finaleLabel}
+              </button>{" "}
+            </>
+          )}
           <button
             className="btn-secondary"
             type="button"
@@ -159,13 +202,15 @@ export function PropertyPanel({
                   type="button"
                   disabled={disabled || !position.canSell}
                   onClick={() =>
-                    setReview({
-                      label: `Sell property for net ${formatCents(position.netSaleProceedsCents)}`,
-                      command: {
-                        type: "SELL_PROPERTY",
-                        assetId: position.assetId,
-                      },
-                    })
+                    setReview(
+                      withFinale({
+                        label: `Sell property for net ${formatCents(position.netSaleProceedsCents)}`,
+                        command: {
+                          type: "SELL_PROPERTY",
+                          assetId: position.assetId,
+                        },
+                      }),
+                    )
                   }
                 >
                   Review sale
@@ -276,16 +321,18 @@ export function PropertyPanel({
                     type="button"
                     disabled={disabled || !quote.canClose}
                     onClick={() =>
-                      setReview({
-                        label: `Buy ${offer.name}`,
-                        quote,
-                        command: {
-                          type: "BUY_PROPERTY",
-                          catalogueId: offer.catalogueId,
-                          principalCents: quote.principalCents,
-                          rateKind: quote.rateKind,
-                        },
-                      })
+                      setReview(
+                        withFinale({
+                          label: `Buy ${offer.name}`,
+                          quote,
+                          command: {
+                            type: "BUY_PROPERTY",
+                            catalogueId: offer.catalogueId,
+                            principalCents: quote.principalCents,
+                            rateKind: quote.rateKind,
+                          },
+                        }),
+                      )
                     }
                   >
                     Review {quote.principalCents ? quote.rateKind : "cash"}{" "}

@@ -885,5 +885,27 @@ describe("career progression bounds", () => {
       ok: false,
       code: "CAREER_OFFER_UNAVAILABLE",
     });
+    expect(
+      getCareerOffers(funded, actor).every((offer) => !offer.finaleOnly),
+    ).toBe(true);
+    const asFinale: GameState = {
+      ...later,
+      players: {
+        ...later.players,
+        [actor]: {
+          ...later.players[actor]!,
+          selectedObjectiveId: "executive-owner",
+        },
+      },
+    };
+    const repeat = getCareerOffers(asFinale, actor).filter(
+      (offer) => offer.ownershipCostCents > 0,
+    );
+    expect(repeat.length).toBeGreaterThan(0);
+    for (const offer of repeat) expect(offer.finaleOnly).toBe(true);
+    for (const offer of getCareerOffers(asFinale, actor).filter(
+      (offer) => offer.ownershipCostCents === 0,
+    ))
+      expect(offer).not.toHaveProperty("finaleOnly");
   });
 });

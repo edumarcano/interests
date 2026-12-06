@@ -55,9 +55,7 @@ export function PublicMarketsPanel({
   const canPursueFinale =
     evaluation?.status === "eligible" &&
     evaluation.objectiveId === objectiveId &&
-    ["capital-allocator", "deal-maker", "wealth-architect"].includes(
-      objectiveId ?? "",
-    );
+    ["capital-allocator", "wealth-architect"].includes(objectiveId ?? "");
   const objectiveName =
     match.self.selectedObjective?.name ?? "selected objective";
   const generation = useRef(0);

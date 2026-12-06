@@ -341,7 +341,13 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
         onClose={() => respond("CLOSE_TRANSACTION")}
         onCancel={() => respond("CANCEL_TRANSACTION")}
         onCloseAsFinale={
-          canOfferDealFinale(match.self, [match.self.selectedObjectiveId ?? ""])
+          canOfferDealFinale(match.self, [
+            "founder",
+            "property-magnate",
+            "capital-allocator",
+            "deal-maker",
+            "wealth-architect",
+          ])
             ? () => respond("CLOSE_TRANSACTION", true)
             : undefined
         }

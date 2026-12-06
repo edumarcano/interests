@@ -147,10 +147,12 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
               name: "Accept Executive ownership position",
               exact: true,
             }),
-          ).toBeEnabled();
-          await page
-            .getByRole("button", { name: /^Attempt Executive Owner finale/ })
-            .click();
+          ).toHaveCount(0);
+          const finaleButton = page.getByRole("button", {
+            name: /^Attempt Executive Owner finale/,
+          });
+          await expect(finaleButton).toBeEnabled();
+          await finaleButton.click();
         } else {
           await page.getByTestId("pass-spotlight-btn").click();
         }
