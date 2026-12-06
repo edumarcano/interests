@@ -141,6 +141,10 @@ test.describe("Standard V1 four-client quarter", () => {
               name: "Confirm trades and finish spotlight",
             })
             .click();
+          await expect
+            .poll(async () => (await read(active!)).revision)
+            .toBe(opening.revision + step + 1);
+          await expect(active.getByTestId("pass-spotlight-btn")).toHaveCount(0);
         } else {
           if (active === pages[3]) {
             const widths = await active.evaluate(() => ({
@@ -151,6 +155,9 @@ test.describe("Standard V1 four-client quarter", () => {
           }
           const pass = active.getByTestId("pass-spotlight-btn");
           await pass.click();
+          await expect
+            .poll(async () => (await read(active!)).revision)
+            .toBe(opening.revision + step + 1);
           await expect(pass).toHaveCount(0);
         }
       }
