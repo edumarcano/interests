@@ -41,9 +41,6 @@ export class MatchService {
     private readonly matchRepository: MatchRepository,
     private readonly lobbyRepository: LobbyRepository,
     private coordinator?: RoomConnectionCoordinator,
-    private readonly setupScenario:
-      | "standard-v1"
-      | "q1-business-diagnostic" = "standard-v1",
     private readonly nextMatchSeed = () =>
       crypto.randomBytes(32).toString("base64url"),
   ) {}
@@ -174,13 +171,11 @@ export class MatchService {
       // Pure engine setup
       const initialGameState = createGame({
         gameId: matchId,
-        setupScenario: this.setupScenario,
         seed,
         playerIds,
       });
 
       const initializationManifest: MatchInitializationManifest = {
-        setupScenario: this.setupScenario,
         gameId: matchId,
         modeId: "standard-v1",
         seed,

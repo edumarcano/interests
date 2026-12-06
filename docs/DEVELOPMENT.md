@@ -2,7 +2,7 @@
 
 **Updated:** 2026-11-20
 **Active milestone:** 7, full gameplay rules and content  
-**Current focus:** Review the delivered M7 stack in order. All nine PRs are open and require explicit approval to merge. The ordinary match acceptance evidence and M8 handoff are below.
+**Current focus:** M8 retirement of the legacy cash business purchase and Q1 diagnostic opportunity. Ordinary Standard V1 flows own the replacement coverage.
 
 ## Milestone 6: physical playtest outcome
 
@@ -151,6 +151,10 @@ A separate production-build Playwright test drives four independent browser clie
 Four-client purchase scenarios use that same ordinary seed mechanism to exercise both bank-plus-equity and bank-plus-player-loan financing. Each starts a private recurring company purchase, checks invite visibility and confirms one cash hold before server restart. The participants resume, complete consent and reconcile their cash and funded principal after closing.
 
 To rerun the focused evidence, use `pnpm test packages/engine/src/objectives/ordinaryAcceptance.test.ts` and `pnpm exec playwright test apps/web/e2e/objectiveVictory.spec.ts apps/web/e2e/safetyDraw.spec.ts` after building the web app. The integrated revision passed typecheck, lint with warnings, build, 1,128 Vitest cases and 21 Chromium scenarios. The Remora local manifest and hash check passed.
+
+## M8 legacy transaction retirement
+
+The M6 `cash-business-purchase` transaction machine and `q1-business-diagnostic` setup are retired. Ordinary matches, server recovery, and finance acceptance use Standard V1 recurring cards and the active M7 consent transactions. Shared active-transaction cancellation remains available to those machines. Compatibility is engine `0.0.18`, shared `0.0.19`, rules `0.0.13`, and persistence `0.0.15`.
 
 ## M7 completion and M8 handoff
 

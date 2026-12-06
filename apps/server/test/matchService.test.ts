@@ -222,7 +222,6 @@ describe("MatchService and Realtime Pipeline", () => {
       new Set(original.map((view) => view.self.recurringOpportunity!.id)).size,
     ).toBe(4);
     for (const view of original) {
-      expect(view.self.opportunity).toBeNull();
       expect(view.self.recurringOpportunity!.createdQuarter).toBe(1);
       expect(view.self.recurringOpportunity!.facts).toBeUndefined();
       for (const rival of original)

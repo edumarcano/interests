@@ -12,45 +12,9 @@ import type {
 } from "@interests/shared";
 
 import type { JournalEntry } from "../finance/journal";
-import type { BasisPoints, Cents } from "../finance/money";
 import type { OwnershipPpm } from "../finance/ownership";
 import type { GameState } from "../model/gameState";
 import type { SealedAuction } from "./sealedAuction";
-
-export type CashReservationPurpose = "purchase-price" | "player-loan-funding";
-
-export interface CashReservation {
-  readonly playerId: PlayerId;
-  readonly amountCents: Cents;
-  readonly purpose: CashReservationPurpose;
-}
-
-export interface PlayerLoanFinancingOffer {
-  readonly lenderPlayerId: PlayerId;
-  readonly principalCents: Cents;
-  readonly annualRateBps: BasisPoints;
-  readonly termQuarters: number;
-  readonly termsRevision: number;
-  readonly status: "offered" | "accepted";
-  readonly reservation: CashReservation;
-}
-
-export interface PlayerLoanFinancingRequest {
-  readonly requestedPrincipalCents: Cents;
-  readonly offer: PlayerLoanFinancingOffer | null;
-}
-
-export interface CashBusinessPurchaseTransaction {
-  readonly id: TransactionId;
-  readonly kind: "cash-business-purchase";
-  readonly buyerPlayerId: PlayerId;
-  readonly sellerPlayerId: PlayerId;
-  readonly assetId: AssetId;
-  readonly purchasePriceCents: Cents;
-  readonly createdQuarter: number;
-  readonly reservation: CashReservation;
-  readonly playerLoanFinancing?: PlayerLoanFinancingRequest;
-}
 
 export interface BusinessCapitalTransaction {
   readonly id: TransactionId;
@@ -125,7 +89,6 @@ export type ActiveTransaction =
   | SharedRecurringAcquisitionTransaction
   | PropertyAcquisitionTransaction
   | JointPropertyTransaction
-  | CashBusinessPurchaseTransaction
   | BusinessCapitalTransaction
   | BusinessAuctionTransaction;
 
@@ -136,27 +99,6 @@ export interface BusinessAuctionTransaction extends SealedAuction {
   readonly sellerPlayerId: PlayerId;
   readonly createdQuarter: number;
   readonly ownershipPpm: number;
-}
-
-export interface OpenCashBusinessPurchaseInput {
-  readonly buyerPlayerId: PlayerId;
-  readonly sellerPlayerId: PlayerId;
-  readonly assetId: AssetId;
-  readonly purchasePriceCents: number;
-}
-
-export interface OpenFinancedBusinessPurchaseInput {
-  readonly buyerPlayerId: PlayerId;
-  readonly sellerPlayerId: PlayerId;
-  readonly assetId: AssetId;
-  readonly purchasePriceCents: number;
-  readonly buyerCashContributionCents: number;
-  readonly requestedPrincipalCents: number;
-}
-
-export interface SubmitPlayerLoanFinancingOfferInput {
-  readonly annualRateBps: number;
-  readonly termQuarters: number;
 }
 
 export type TransactionErrorCode =

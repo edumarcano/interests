@@ -52,9 +52,6 @@ test("ordinary cards and future focus, with an explicit synthetic paid-diligence
     expect(
       new Set(opening.map((match) => match.self.recurringOpportunity!.id)).size,
     ).toBe(4);
-    expect(opening.every((match) => match.self.opportunity === null)).toBe(
-      true,
-    );
     const before = opening[0]!;
     await host
       .getByLabel("Focus for future opportunities")

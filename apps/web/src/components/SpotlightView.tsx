@@ -10,12 +10,10 @@ import { BusinessCapitalPanel } from "./BusinessCapitalPanel";
 import { BusinessEquityPanel } from "./BusinessEquityPanel";
 import { BusinessLendingPanel } from "./BusinessLendingPanel";
 import { EconomicConditionsSummary } from "./EconomicConditionsSummary.js";
-import { OpportunityCard } from "./OpportunityCard.js";
 import { PropertyPanel } from "./PropertyPanel.js";
 import { PublicMarketsPanel } from "./PublicMarketsPanel.js";
 import { SelfFinanceSummary } from "./SelfFinanceSummary.js";
 import { SharedRecurringAcquisitionPanel } from "./SharedRecurringAcquisitionPanel";
-import { TransactionPanel } from "./TransactionPanel.js";
 
 interface Props {
   roomCode?: string;
@@ -168,19 +166,6 @@ export const SpotlightView: React.FC<Props> = ({
         />
       )}
 
-      {/* Private Opportunity Card (Target Buyer, unpursued or investigating) */}
-      {match.self.opportunity &&
-        !match.hasActiveTransaction &&
-        !match.activeTransaction &&
-        !match.businessCapital &&
-        !match.businessAuction && (
-          <OpportunityCard
-            opportunity={match.self.opportunity}
-            isPaused={isPaused}
-            onSendCommand={onSendCommand}
-          />
-        )}
-
       <SharedRecurringAcquisitionPanel
         match={match}
         isPaused={isPaused}
@@ -188,14 +173,6 @@ export const SpotlightView: React.FC<Props> = ({
       />
       <PropertyPanel
         match={match}
-        isPaused={isPaused}
-        onSendCommand={onSendCommand}
-      />
-
-      {/* Transaction & Pursuit Panel */}
-      <TransactionPanel
-        match={match}
-        opportunity={match.self.opportunity}
         isPaused={isPaused}
         onSendCommand={onSendCommand}
       />

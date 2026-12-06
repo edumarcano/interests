@@ -31,10 +31,7 @@ export interface TestServerHarness {
 }
 
 export async function startTestServer(
-  options: {
-    setupScenario?: "standard-v1" | "q1-business-diagnostic";
-    ordinarySeed?: string;
-  } = {},
+  options: { ordinarySeed?: string } = {},
 ): Promise<TestServerHarness> {
   const port = await getFreePort();
   const origin = `http://127.0.0.1:${port}`;
@@ -50,13 +47,6 @@ export async function startTestServer(
     );
   }
 
-  if (
-    options.ordinarySeed &&
-    options.setupScenario === "q1-business-diagnostic"
-  )
-    throw new Error(
-      "Seeded acceptance requires the ordinary Standard V1 setup",
-    );
   const serverMainPath = path.resolve(
     __dirname,
     options.ordinarySeed
@@ -75,7 +65,6 @@ export async function startTestServer(
     return new Promise((resolve, reject) => {
       const env = {
         ...process.env,
-        INTERESTS_SETUP_SCENARIO: options.setupScenario ?? "standard-v1",
         INTERESTS_HOST: "127.0.0.1",
         INTERESTS_PORT: String(port),
         INTERESTS_DB_PATH: dbPath,

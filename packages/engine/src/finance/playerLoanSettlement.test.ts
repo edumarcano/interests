@@ -1,20 +1,11 @@
-import { asAssetId, asLoanId, asPlayerId } from "@interests/shared";
+import { asLoanId, asPlayerId } from "@interests/shared";
 import { describe, expect, it } from "vitest";
 import { stageOpeningFixture } from "../../test/openingFixture";
 import { applyAction } from "../game/actions";
 import { createGame } from "../game/createGame";
 import { assertGameState } from "../invariants/assertGameState";
-import type { BusinessAsset, GameState, PlayerLoan } from "../model/gameState";
-import {
-  acceptPlayerLoanFinancingOffer,
-  closeCashBusinessPurchaseTransaction,
-  openFinancedBusinessPurchaseTransaction,
-  submitPlayerLoanFinancingOffer,
-} from "../transactions/cashBusinessPurchase";
-import { captureBusinessBasis } from "./businessSettlement";
+import type { GameState, PlayerLoan } from "../model/gameState";
 import { basisPoints, cents } from "./money";
-import { createSoleOwnership } from "./ownership";
-import { createProgress } from "./progress";
 import { settleQuarter } from "./settlement";
 
 const buyerId = asPlayerId("test-buyer");
@@ -67,95 +58,40 @@ function createClosedFinancedQ1State(): {
   readonly loanId: ReturnType<typeof asLoanId>;
 } {
   const base = createReadyGame();
-  const businessAssetId = asAssetId("asset-settlement-biz");
-
-  const testBusiness: BusinessAsset = {
-    id: businessAssetId,
-    kind: "business",
-    cashPolicyId: "retained-profit-v1",
-    cashCents: cents(0),
-    operatingArrearsCents: cents(0),
-    enterpriseValueCents: cents(6_000_000),
-    debtPrincipalCents: cents(0),
-    annualRevenueCents: cents(8_000_000),
-    annualOperatingProfitCents: cents(1_500_000),
-    ownershipByPlayerPpm: createSoleOwnership(sellerId),
+  const loanId = asLoanId("loan-financed-q1");
+  const loan: PlayerLoan = {
+    id: loanId,
+    kind: "player-loan",
+    borrowerPlayerId: buyerId,
+    lenderPlayerId: lenderId,
+    originalPrincipalCents: cents(4_000_000),
+    outstandingPrincipalCents: cents(4_000_000),
+    annualRateBps: basisPoints(1_000),
+    termQuarters: 3,
+    installmentsProcessed: 0,
+    principalRepaidCents: cents(0),
+    pastDuePrincipalCents: cents(0),
+    unpaidInterestCents: cents(0),
+    lastProcessedQuarter: 0,
+    originatedQuarter: 1,
   };
-
-  let state: GameState = {
+  const state: GameState = {
     ...base,
-    round: {
-      stage: "spotlight",
-      spotlightsCompleted: 0,
-    },
+    round: { stage: "spotlight", spotlightsCompleted: 0 },
     finance: {
       ...base.finance,
       cashByPlayer: {
         ...base.finance.cashByPlayer,
-        [buyerId]: cents(5_000_000),
-        [sellerId]: cents(2_500_000),
-        [lenderId]: cents(10_000_000),
+        [buyerId]: cents(3_000_000),
+        [sellerId]: cents(8_500_000),
+        [lenderId]: cents(6_000_000),
         [neutralId]: cents(1_000_000),
       },
-      quarterStartBasis: {
-        ...base.finance.quarterStartBasis,
-        businessesById: {
-          ...base.finance.quarterStartBasis.businessesById,
-          ...captureBusinessBasis({ [businessAssetId]: testBusiness }),
-        },
-      },
-      assetsById: {
-        ...base.finance.assetsById,
-        [businessAssetId]: testBusiness,
-      },
+      loansById: { ...base.finance.loansById, [loanId]: loan },
     },
   };
-
-  state = {
-    ...state,
-    progress: createProgress(state.finance, state.playerOrder),
-  };
-  const openRes = openFinancedBusinessPurchaseTransaction(state, {
-    buyerPlayerId: buyerId,
-    sellerPlayerId: sellerId,
-    assetId: businessAssetId,
-    purchasePriceCents: 6_000_000,
-    buyerCashContributionCents: 2_000_000,
-    requestedPrincipalCents: 4_000_000,
-  });
-  if (!openRes.ok || !openRes.transactionId) throw new Error();
-
-  const offerRes = submitPlayerLoanFinancingOffer(
-    openRes.state,
-    openRes.transactionId,
-    lenderId,
-    { annualRateBps: 1_000, termQuarters: 3 },
-  );
-  if (!offerRes.ok) throw new Error();
-
-  const acceptRes = acceptPlayerLoanFinancingOffer(
-    offerRes.state,
-    openRes.transactionId,
-    buyerId,
-    1,
-  );
-  if (!acceptRes.ok) throw new Error();
-
-  const closeRes = closeCashBusinessPurchaseTransaction(
-    acceptRes.state,
-    openRes.transactionId,
-  );
-  if (!closeRes.ok) throw new Error();
-
-  const playerLoan = Object.values(closeRes.state.finance.loansById).find(
-    (l) => l.kind === "player-loan",
-  );
-  if (!playerLoan) throw new Error("Missing player loan");
-
-  return {
-    state: closeRes.state,
-    loanId: playerLoan.id as ReturnType<typeof asLoanId>,
-  };
+  assertGameState(state);
+  return { state, loanId };
 }
 
 describe("Section 26: Quarter Timing Regressions (Q1 -> Q2)", () => {

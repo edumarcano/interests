@@ -151,7 +151,6 @@ function founderBeforeExit() {
     gameId: `ordinary-acceptance-${plan.objectiveId}`,
     seed: plan.seed,
     playerIds: players,
-    setupScenario: "standard-v1",
   });
   const winner = asPlayerId(plan.winnerId);
   const act = (actor: PlayerId, command: WirePlayerCommand) => {

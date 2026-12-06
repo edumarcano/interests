@@ -55,36 +55,6 @@ export interface InvestigateOpportunityCommandPayload {
   readonly opportunityId: string;
 }
 
-export interface PursueBusinessCashCommandPayload {
-  readonly type: "PURSUE_BUSINESS_CASH";
-  readonly opportunityId: string;
-}
-
-export interface PursueBusinessWithPlayerLoanCommandPayload {
-  readonly type: "PURSUE_BUSINESS_WITH_PLAYER_LOAN";
-  readonly opportunityId: string;
-  readonly buyerCashContributionCents: number;
-  readonly requestedPrincipalCents: number;
-}
-
-export interface SubmitPlayerLoanOfferCommandPayload {
-  readonly type: "SUBMIT_PLAYER_LOAN_OFFER";
-  readonly transactionId: string;
-  readonly annualRateBps: number;
-  readonly termQuarters: number;
-}
-
-export interface AcceptPlayerLoanOfferCommandPayload {
-  readonly type: "ACCEPT_PLAYER_LOAN_OFFER";
-  readonly transactionId: string;
-  readonly expectedTermsRevision: number;
-}
-
-export interface CloseBusinessPurchaseCommandPayload {
-  readonly type: "CLOSE_BUSINESS_PURCHASE";
-  readonly transactionId: string;
-}
-
 export interface CancelActiveTransactionCommandPayload {
   readonly type: "CANCEL_ACTIVE_TRANSACTION";
   readonly transactionId: string;
@@ -641,11 +611,6 @@ export type PlayerCommand =
   | BeginRoundCommandPayload
   | PassSpotlightCommandPayload
   | InvestigateOpportunityCommandPayload
-  | PursueBusinessCashCommandPayload
-  | PursueBusinessWithPlayerLoanCommandPayload
-  | SubmitPlayerLoanOfferCommandPayload
-  | AcceptPlayerLoanOfferCommandPayload
-  | CloseBusinessPurchaseCommandPayload
   | CancelActiveTransactionCommandPayload;
 
 export interface PlayerCommandEnvelope {
@@ -708,24 +673,6 @@ export interface MatchObjectiveOptionView {
   readonly id: string;
   readonly name: string;
   readonly family: string;
-}
-
-export interface PrivateOpportunityDiligenceView {
-  readonly annualRevenueCents: number;
-  readonly annualOperatingProfitCents: number;
-  readonly enterpriseValueCents: number;
-  readonly debtPrincipalCents: number;
-}
-
-export interface PrivateOpportunityView {
-  readonly id: string;
-  readonly kind: "private-business-purchase";
-  readonly askingPriceCents: number;
-  readonly sellerPlayerId: PlayerId;
-  readonly sellerNickname: string;
-  readonly status: "available" | "pursued";
-  readonly investigated: boolean;
-  readonly facts?: PrivateOpportunityDiligenceView;
 }
 
 export interface MatchSelfBusinessAssetView {
@@ -878,7 +825,6 @@ export interface MatchSelfView {
   readonly cashCents: number;
   readonly reservedCashCents: number;
   readonly availableCashCents: number;
-  readonly opportunity?: PrivateOpportunityView | null;
   readonly ownedAssets?: readonly MatchSelfBusinessAssetView[];
   readonly loans?: readonly MatchSelfLoanView[];
   readonly livingExpenseArrearsCents?: number;

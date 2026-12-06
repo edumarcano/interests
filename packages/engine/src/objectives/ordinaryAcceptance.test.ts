@@ -26,7 +26,6 @@ function replayToFinale(plan: OrdinaryObjectivePlan) {
     gameId: `ordinary-acceptance-${plan.objectiveId}`,
     seed: plan.seed,
     playerIds: players,
-    setupScenario: "standard-v1",
   });
   const winner = asPlayerId(plan.winnerId);
   const accepted: {

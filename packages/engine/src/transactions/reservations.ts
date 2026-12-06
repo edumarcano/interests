@@ -55,25 +55,10 @@ export function getReservedCashCents(
     if (!plan) throw new Error("Missing business capital reservation terms");
     return cents(offers + (plan.cashContributions.get(playerId) ?? 0));
   }
-  let totalReserved = 0;
-  if (tx.reservation.playerId === playerId) {
-    totalReserved += tx.reservation.amountCents;
-  }
-  const offer = tx.playerLoanFinancing?.offer;
-  if (
-    offer !== null &&
-    offer !== undefined &&
-    offer.reservation.playerId === playerId
-  ) {
-    if (
-      offer.reservation.amountCents >
-      Number.MAX_SAFE_INTEGER - totalReserved
-    ) {
-      throw new RangeError("Reserved cash sum exceeded MAX_SAFE_INTEGER");
-    }
-    totalReserved += offer.reservation.amountCents;
-  }
-  return cents(totalReserved);
+  const unexpected: never = tx;
+  throw new Error(
+    `Reserved cash is undefined for transaction ${JSON.stringify(unexpected)}`,
+  );
 }
 
 /**

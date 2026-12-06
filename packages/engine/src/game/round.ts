@@ -3,10 +3,7 @@ import { applyQuarterSettlement } from "../finance/settlement.js";
 import { assertGameState } from "../invariants/assertGameState.js";
 import type { GameState, RoundState } from "../model/gameState.js";
 import { expireRecurringOpportunity } from "../opportunities/recurring";
-import {
-  applyCancelActiveTransaction,
-  applyCloseCashBusinessPurchaseTransaction,
-} from "../transactions/cashBusinessPurchase.js";
+import { applyCancelActiveTransaction } from "../transactions/cancelActiveTransaction.js";
 import type {
   TransactionErrorCode,
   TransactionResult,
@@ -276,22 +273,6 @@ export function resolveTerminalTransactionAndAdvanceSpotlight(
     journalEntries: [...txJournalEntries, ...settleResult.journalEntries],
     settlementOutcome: settleResult.settlementOutcome,
   };
-}
-
-/**
- * High-level orchestration helper for closing a cash business purchase and advancing the spotlight.
- */
-export function closeCashBusinessPurchaseAndAdvanceSpotlight(
-  state: GameState,
-  actorPlayerId: PlayerId,
-  transactionId: TransactionId,
-): ActionResult {
-  return resolveTerminalTransactionAndAdvanceSpotlight(
-    state,
-    actorPlayerId,
-    (draftState) =>
-      applyCloseCashBusinessPurchaseTransaction(draftState, transactionId),
-  );
 }
 
 /**

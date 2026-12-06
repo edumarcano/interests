@@ -67,7 +67,7 @@ export interface RecurringOpportunity {
   readonly facts: RecurringOpportunityFacts | null;
 }
 export interface RecurringContentState {
-  readonly scenario: "standard-v1" | "q1-business-diagnostic";
+  readonly scenario: "standard-v1";
   readonly random: RandomState;
   readonly generatedQuarter: number;
   readonly cardsByPlayer: Readonly<
