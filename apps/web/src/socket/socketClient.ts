@@ -23,6 +23,7 @@ import {
   createCommandEnvelope,
   isSameLogicalCommand,
 } from "../command/commandHelper.js";
+import { formatCaughtError, formatCommandError } from "../format.js";
 
 export type ConnectionStatus =
   | "connecting"
@@ -139,7 +140,7 @@ export class RealtimeManager {
     socket.on("connect_error", (err) => {
       this.updateState({
         status: "disconnected",
-        error: err.message || "Failed to connect to room",
+        error: formatCaughtError(err, "Failed to connect to room"),
       });
     });
 
@@ -171,7 +172,9 @@ export class RealtimeManager {
               });
             } else {
               const message =
-                res && !res.ok ? res.error.message : "Synchronization failed";
+                res && !res.ok
+                  ? formatCommandError(res.error)
+                  : "Synchronization failed";
               this.updateState({
                 status: "disconnected",
                 error: message,

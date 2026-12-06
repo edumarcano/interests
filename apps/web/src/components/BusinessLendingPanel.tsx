@@ -5,19 +5,12 @@ import type {
   PlayerCommand,
 } from "@interests/shared";
 import { useState } from "react";
-
-const dollars = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
-
-function aprBps(value: string): number | null {
-  const text = value.trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
-  const [whole, decimals] = text.split(".");
-  const result = Number(whole) * 100 + Number((decimals ?? "").padEnd(2, "0"));
-  return Number.isSafeInteger(result) ? result : null;
-}
+import {
+  formatBps,
+  formatCents,
+  formatCommandError,
+  parsePercentToBps,
+} from "../format";
 
 export function BusinessLendingPanel({
   invitation,
@@ -49,7 +42,7 @@ export function BusinessLendingPanel({
     setError(null);
     try {
       const result = await onSendCommand(command);
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
     } catch {
       setError("The action could not be sent. Try again.");
     } finally {
@@ -67,17 +60,19 @@ export function BusinessLendingPanel({
       {invitation.slots.map(({ slot, principalCents }) => {
         const own = invitation.ownOffers.find((offer) => offer.slot === slot);
         const draft = drafts[slot] ?? { rate: "", term: 4 };
-        const annualRateBps = aprBps(draft.rate);
+        const annualRateBps = parsePercentToBps(draft.rate, {
+          allowZero: true,
+        });
         const canFund = match.self.availableCashCents >= principalCents;
         return (
           <fieldset disabled={disabled} key={slot}>
             <legend>
-              Loan {slot + 1} · {dollars.format(principalCents / 100)}
+              Loan {slot + 1} · {formatCents(principalCents)}
             </legend>
             {own ? (
               <>
                 <p>
-                  Your offer: {(own.annualRateBps / 100).toFixed(2)}% APR for{" "}
+                  Your offer: {formatBps(own.annualRateBps)} APR for{" "}
                   {own.termQuarters} quarters.{" "}
                   {own.selected
                     ? "Selected by the buyer."

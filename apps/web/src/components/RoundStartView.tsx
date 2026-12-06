@@ -5,6 +5,7 @@ import type {
 } from "@interests/shared";
 import type React from "react";
 import { useState } from "react";
+import { formatCaughtError, formatCommandError } from "../format";
 import { EconomicConditionsSummary } from "./EconomicConditionsSummary.js";
 import { PropertyPanel } from "./PropertyPanel.js";
 import { PublicMarketsPanel } from "./PublicMarketsPanel.js";
@@ -43,10 +44,10 @@ export const RoundStartView: React.FC<Props> = ({
         type: "BEGIN_ROUND",
       });
       if (!res.ok) {
-        setError(res.error.message || "Failed to begin round");
+        setError(formatCommandError(res.error));
       }
     } catch (err: any) {
-      setError(err?.message || "Failed to submit command");
+      setError(formatCaughtError(err, "Failed to submit command"));
     } finally {
       setSubmitting(false);
     }

@@ -4,13 +4,13 @@ import type {
   PlayerCommand,
 } from "@interests/shared";
 import { useState } from "react";
-import { scaledInput } from "./capitalInput";
-
-const dollars = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
-const usd = (cents: number) => dollars.format(cents / 100);
+import {
+  formatCents,
+  formatCommandError,
+  formatOwnershipPpm,
+  parseDollarsToCents,
+  parsePercentToPpm,
+} from "../format";
 
 export function BusinessAuctionPanel({
   match,
@@ -45,9 +45,9 @@ export function BusinessAuctionPanel({
   );
   const isSeller = auction?.sellerPlayerId === match.self.playerId;
   const selected = companies.find((asset) => asset.id === assetId);
-  const stakePpm = scaledInput(stake, 10_000, 4);
-  const minimumBidCents = scaledInput(minimum, 100, 2);
-  const bidCents = scaledInput(bid, 100, 2);
+  const stakePpm = parsePercentToPpm(stake);
+  const minimumBidCents = parseDollarsToCents(minimum);
+  const bidCents = parseDollarsToCents(bid);
   async function send(command: PlayerCommand) {
     setSubmitting(true);
     setError(null);
@@ -63,7 +63,7 @@ export function BusinessAuctionPanel({
             ? "You need enough cash for the bid and purchase fee."
             : code === "INVALID_CAPITAL_CONSIDERATION"
               ? "That stake cannot be listed. Check the ownership and company obligations."
-              : code,
+              : formatCommandError(result.error),
         );
       }
     } catch {
@@ -82,8 +82,9 @@ export function BusinessAuctionPanel({
         <>
           <p>
             {seller?.nickname ?? "A player"} is selling{" "}
-            {auction.ownershipPpm / 10_000}% of business {auction.assetId}.
-            Minimum bid: {usd(auction.minimumBidCents)}.
+            {formatOwnershipPpm(auction.ownershipPpm)} of business{" "}
+            {auction.assetId}. Minimum bid:{" "}
+            {formatCents(auction.minimumBidCents)}.
           </p>
           <p>
             {auction.responsesReceived} of {auction.responsesRequired} seats
@@ -107,7 +108,7 @@ export function BusinessAuctionPanel({
           ) : auction.ownResponse ? (
             <p>
               {auction.ownResponse.kind === "bid"
-                ? `Your sealed bid: ${usd(auction.ownResponse.amountCents)}. Funds are held until the auction ends.`
+                ? `Your sealed bid: ${formatCents(auction.ownResponse.amountCents)}. Funds are held until the auction ends.`
                 : "You passed."}
             </p>
           ) : (
@@ -173,7 +174,7 @@ export function BusinessAuctionPanel({
                 <option value="">Choose a business</option>
                 {companies.map((asset) => (
                   <option value={asset.id} key={asset.id}>
-                    {asset.id} · {asset.ownershipPpm / 10_000}% owned
+                    {asset.id} · {formatOwnershipPpm(asset.ownershipPpm)} owned
                   </option>
                 ))}
               </select>

@@ -1,4 +1,5 @@
 import type { MatchEconomicConditionsView } from "@interests/shared";
+import { formatBps } from "../format";
 
 export function EconomicConditionsSummary({
   conditions,
@@ -8,8 +9,8 @@ export function EconomicConditionsSummary({
   if (!conditions) return null;
   return (
     <p data-testid="economic-conditions">
-      Base rate {(conditions.baseRateBps / 100).toFixed(2)}% · Annual inflation{" "}
-      {(conditions.annualInflationBps / 100).toFixed(2)}% · Credit{" "}
+      Base rate {formatBps(conditions.baseRateBps)} · Annual inflation{" "}
+      {formatBps(conditions.annualInflationBps)} · Credit{" "}
       {conditions.creditEnvironment}
     </p>
   );

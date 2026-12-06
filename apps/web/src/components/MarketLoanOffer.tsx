@@ -1,5 +1,5 @@
 import type { MarketLoanQuoteView } from "@interests/shared";
-import { money } from "./CareerPanel";
+import { formatBps, formatCentsCompact } from "../format";
 
 export function MarketLoanOffer({
   quote,
@@ -22,18 +22,18 @@ export function MarketLoanOffer({
         <dt>Borrower</dt>
         <dd>{quote.borrowerName}</dd>
         <dt>You lend from your cash</dt>
-        <dd>{money(quote.principalCents)}</dd>
+        <dd>{formatCentsCompact(quote.principalCents)}</dd>
         <dt>Fixed annual interest rate</dt>
-        <dd>{(quote.annualRateBps / 100).toFixed(2)}%</dd>
+        <dd>{formatBps(quote.annualRateBps)}</dd>
         <dt>First scheduled payment</dt>
         <dd>
-          {money(quote.scheduledQuarterlyPaymentCents)} in quarter{" "}
+          {formatCentsCompact(quote.scheduledQuarterlyPaymentCents)} in quarter{" "}
           {quote.firstDueQuarter}
         </dd>
         <dt>Scheduled term</dt>
         <dd>{quote.termQuarters} quarters</dd>
         <dt>Interest if paid on schedule</dt>
-        <dd>{money(quote.onTimeTotalInterestCents)}</dd>
+        <dd>{formatCentsCompact(quote.onTimeTotalInterestCents)}</dd>
       </dl>
       <p>
         {quote.repaymentRisk === "tight-budget"
@@ -62,7 +62,7 @@ export function MarketLoanOffer({
         >
           {isSubmitting
             ? "Funding…"
-            : `Fund ${money(quote.principalCents)} loan`}
+            : `Fund ${formatCentsCompact(quote.principalCents)} loan`}
         </button>
       )}
       {onPursueFinale && (

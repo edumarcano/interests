@@ -7,11 +7,17 @@ import type {
   PropertyAcquisitionTerms,
 } from "@interests/shared";
 import { useState } from "react";
-
-const usd = (value: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    value / 100,
-  );
+import {
+  centsToDollarsInput,
+  formatBps,
+  formatCaughtError,
+  formatCents,
+  formatCommandError,
+  formatOwnershipPpm,
+  parseDollarsToCents,
+  parsePercentToPpm,
+  ppmToPercentInput,
+} from "../format";
 
 export function PropertyAcquisitionPanel({
   match,
@@ -63,8 +69,10 @@ export function PropertyAcquisitionPanel({
             player.playerId,
             {
               included: Boolean(buyer) || player.playerId === self,
-              cash: buyer ? String(buyer.cashContributionCents / 100) : "",
-              stake: buyer ? String(buyer.ownershipPpm / 10_000) : "",
+              cash: buyer
+                ? centsToDollarsInput(buyer.cashContributionCents)
+                : "",
+              stake: buyer ? ppmToPercentInput(buyer.ownershipPpm) : "",
             },
           ];
         }),
@@ -78,12 +86,10 @@ export function PropertyAcquisitionPanel({
     setError(null);
     try {
       const result = await onSendCommand(command);
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) setError(formatCommandError(result.error));
       else setEditing(false);
     } catch (error) {
-      setError(
-        error instanceof Error ? error.message : "Purchase agreement failed",
-      );
+      setError(formatCaughtError(error, "Purchase agreement failed"));
     } finally {
       setPending(false);
     }
@@ -97,22 +103,30 @@ export function PropertyAcquisitionPanel({
   });
   function propose() {
     if (!offer || !quote) return;
+    const buyers: PropertyAcquisitionTerms["buyers"][number][] = [];
+    for (const player of match.players) {
+      const draft = drafts[player.playerId];
+      if (!draft?.included) continue;
+      const cashContributionCents = parseDollarsToCents(draft.cash);
+      const ownershipPpm = parsePercentToPpm(draft.stake);
+      if (cashContributionCents === null || ownershipPpm === null) {
+        setError(
+          `Enter ${player.nickname}'s cash in dollars and ownership as a percentage, with at most two and four decimals.`,
+        );
+        return;
+      }
+      buyers.push({
+        playerId: player.playerId,
+        cashContributionCents,
+        ownershipPpm,
+      });
+    }
+    setError(null);
     const terms: PropertyAcquisitionTerms = {
       catalogueId: offer.catalogueId,
       principalCents: quote.principalCents,
       rateKind: quote.rateKind,
-      buyers: match.players.flatMap((player) => {
-        const draft = drafts[player.playerId];
-        return draft?.included
-          ? [
-              {
-                playerId: player.playerId,
-                cashContributionCents: Math.round(Number(draft.cash) * 100),
-                ownershipPpm: Math.round(Number(draft.stake) * 10_000),
-              },
-            ]
-          : [];
-      }),
+      buyers,
     };
     void send(
       tx
@@ -158,17 +172,18 @@ export function PropertyAcquisitionPanel({
             {name(tx.leadPlayerId)}. Terms revision {tx.termsRevision}.
           </p>
           <p>
-            Price {usd(tx.quote.askingPriceCents)}; fee {usd(tx.quote.feeCents)}
-            ; property reserve {usd(tx.quote.assetReserveCents)}. Total buyer
-            cash {usd(tx.quote.cashRequiredCents)}.
+            Price {formatCents(tx.quote.askingPriceCents)}; fee{" "}
+            {formatCents(tx.quote.feeCents)}; property reserve{" "}
+            {formatCents(tx.quote.assetReserveCents)}. Total buyer cash{" "}
+            {formatCents(tx.quote.cashRequiredCents)}.
           </p>
           <p>
             {tx.quote.principalCents ? (
               <>
-                Asset mortgage {usd(tx.quote.principalCents)},{" "}
-                {tx.quote.rateKind} {tx.quote.annualRateBps / 100}% APR for{" "}
+                Asset mortgage {formatCents(tx.quote.principalCents)},{" "}
+                {tx.quote.rateKind} {formatBps(tx.quote.annualRateBps)} APR for{" "}
                 {tx.quote.termQuarters} quarters;{" "}
-                {usd(tx.quote.quarterlyPaymentCents)}/quarter from Q
+                {formatCents(tx.quote.quarterlyPaymentCents)}/quarter from Q
                 {tx.quote.firstDueQuarter}.
               </>
             ) : (
@@ -180,8 +195,9 @@ export function PropertyAcquisitionPanel({
           <ul>
             {tx.terms.buyers.map((buyer) => (
               <li key={buyer.playerId}>
-                {name(buyer.playerId)} pays {usd(buyer.cashContributionCents)},
-                receives {buyer.ownershipPpm / 10_000}% ownership:{" "}
+                {name(buyer.playerId)} pays{" "}
+                {formatCents(buyer.cashContributionCents)}, receives{" "}
+                {formatOwnershipPpm(buyer.ownershipPpm)} ownership:{" "}
                 {tx.confirmedPlayerIds.includes(buyer.playerId)
                   ? buyer.playerId === tx.leadPlayerId
                     ? "confirmed (initiator)"
@@ -284,7 +300,7 @@ export function PropertyAcquisitionPanel({
                   value={index}
                 >
                   {item.principalCents
-                    ? `${item.rateKind} mortgage ${usd(item.principalCents)}`
+                    ? `${item.rateKind} mortgage ${formatCents(item.principalCents)}`
                     : "Cash"}
                 </option>
               ))}
@@ -292,12 +308,13 @@ export function PropertyAcquisitionPanel({
           </label>
           {quote && (
             <p>
-              Engine quote: total buyer cash {usd(quote.cashRequiredCents)}, fee{" "}
-              {usd(quote.feeCents)}, asset reserve{" "}
-              {usd(quote.assetReserveCents)}. Lead retains{" "}
-              {usd(quote.personalReserveCents)} personal cash.{" "}
+              Engine quote: total buyer cash{" "}
+              {formatCents(quote.cashRequiredCents)}, fee{" "}
+              {formatCents(quote.feeCents)}, asset reserve{" "}
+              {formatCents(quote.assetReserveCents)}. Lead retains{" "}
+              {formatCents(quote.personalReserveCents)} personal cash.{" "}
               {quote.principalCents > 0 &&
-                `${quote.annualRateBps / 100}% APR, ${usd(quote.quarterlyPaymentCents)}/quarter.`}{" "}
+                `${formatBps(quote.annualRateBps)} APR, ${formatCents(quote.quarterlyPaymentCents)}/quarter.`}{" "}
               Partner funds cannot replace that personal reserve.
             </p>
           )}
