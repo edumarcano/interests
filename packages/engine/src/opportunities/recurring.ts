@@ -228,45 +228,50 @@ export function recurringCandidateWeights(state: GameState, player: PlayerId) {
   const cash = getAvailableCashCents(state, player);
   const focus = state.progress.byPlayer[player]?.focus;
   const recent = state.content.recentCategoriesByPlayer[player] ?? [];
-  return RECURRING_CONTENT_TEMPLATES.flatMap((template) => {
-    if (template.finaleOnly) return [];
-    if (template.action === "npc-financing") {
-      const borrower = MARKET_BORROWER_TEMPLATES.find(
-        (row) => row.cardTemplateId === template.id,
-      );
-      if (!borrower) throw new Error("Missing market borrower template");
-      if (!npcOfferAvailable(state, borrower.borrowerId)) return [];
-    }
-    const acquisition =
-      template.action === "npc-business-purchase" ||
-      template.action === "npc-property-purchase";
-    if (
-      template.action === "npc-business-exit" &&
-      !seasonedSoleOwnedBusinesses(state, player).length
-    )
-      return [];
-    if (
-      (acquisition
-        ? !canAcquireTemplate(state, player, template)
-        : cash < template.minimumCashCents) ||
-      (template.requiredOwnership &&
-        !ownsCategory(state, player, template.requiredOwnership))
-    )
-      return [];
-    let weight = template.baseWeight * 2;
-    if (focus === template.category)
-      weight *= RECURRING_CONTENT_RULES.focusWeightMultiplier;
-    if (ownsCategory(state, player, template.category))
-      weight *= RECURRING_CONTENT_RULES.ownershipWeightMultiplier;
-    if (recent.includes(template.category))
-      weight /= RECURRING_CONTENT_RULES.recentCategoryWeightDivisor;
-    if (
-      state.currentQuarter >= RECURRING_CONTENT_RULES.pressureStartsQuarter &&
-      template.intensity === "major"
-    )
-      weight *= 2;
-    return [{ template, weight }];
-  });
+  const weigh = (fallback: boolean) =>
+    RECURRING_CONTENT_TEMPLATES.flatMap((template) => {
+      if (template.finaleOnly || (template.fallbackOnly === true) !== fallback)
+        return [];
+      if (template.action === "npc-financing") {
+        const borrower = MARKET_BORROWER_TEMPLATES.find(
+          (row) => row.cardTemplateId === template.id,
+        );
+        if (!borrower) throw new Error("Missing market borrower template");
+        if (!npcOfferAvailable(state, borrower.borrowerId)) return [];
+      }
+      const acquisition =
+        template.action === "npc-business-purchase" ||
+        template.action === "npc-property-purchase";
+      if (
+        template.action === "npc-business-exit" &&
+        !seasonedSoleOwnedBusinesses(state, player).length
+      )
+        return [];
+      if (
+        (acquisition
+          ? !canAcquireTemplate(state, player, template)
+          : cash < template.minimumCashCents) ||
+        (template.requiredOwnership &&
+          !ownsCategory(state, player, template.requiredOwnership))
+      )
+        return [];
+      let weight = template.baseWeight * 2;
+      if (focus === template.category)
+        weight *= RECURRING_CONTENT_RULES.focusWeightMultiplier;
+      if (ownsCategory(state, player, template.category))
+        weight *= RECURRING_CONTENT_RULES.ownershipWeightMultiplier;
+      if (recent.includes(template.category))
+        weight /= RECURRING_CONTENT_RULES.recentCategoryWeightDivisor;
+      if (
+        state.currentQuarter >= RECURRING_CONTENT_RULES.pressureStartsQuarter &&
+        template.intensity === "major"
+      )
+        weight *= 2;
+      return [{ template, weight }];
+    });
+  const external = weigh(false);
+  // Deterministic safety net: passive reviews only if no real opportunity qualifies.
+  return external.length > 0 ? external : weigh(true);
 }
 
 export function recurringInvestigationFeeCents(priceCents: number): Cents {

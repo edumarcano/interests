@@ -1,3 +1,9 @@
+import {
+  BANK_CREDIT_GRADES,
+  BANK_LENDING_RULES,
+  MARKET_BORROWER_TEMPLATES,
+  NPC_REPAYMENT_CAPACITY_REGIME_BPS,
+} from "@interests/rules";
 import { asPlayerId, type PlayerId } from "@interests/shared";
 import { describe, expect, it } from "vitest";
 import { createGame } from "../game/createGame";
@@ -255,5 +261,40 @@ describe("non-player lending accounting", () => {
       journalEntries: [],
     });
     expect(state.finance.cashByPlayer[lender]).toBe(cents(balance));
+  });
+});
+
+describe("authored borrower repayment capacity by regime", () => {
+  it("repays every authored borrower in calm regimes and stresses only slowdown or recession", () => {
+    for (const borrower of MARKET_BORROWER_TEMPLATES) {
+      const grade = BANK_CREDIT_GRADES.find(
+        (row) => row.id === borrower.creditGrade,
+      )!;
+      // Normal opening base rate through the highest authored recovery/expansion rates.
+      for (const baseRateBps of [300, 450, 600]) {
+        const schedule = calculatePlayerLoanSchedule({
+          principalCents: borrower.principalCents,
+          annualRateBps:
+            baseRateBps +
+            grade.spreadBps +
+            BANK_LENDING_RULES.businessPremiumBps,
+          termQuarters: borrower.termQuarters,
+        });
+        const capacity = (
+          regime: keyof typeof NPC_REPAYMENT_CAPACITY_REGIME_BPS,
+        ) =>
+          Math.floor(
+            (borrower.quarterlyRepaymentCapacityCents *
+              NPC_REPAYMENT_CAPACITY_REGIME_BPS[regime]) /
+              10_000,
+          );
+        const worst = Math.max(...schedule.map((row) => row.paymentCents));
+        for (const regime of ["expansion", "overheating", "recovery"] as const)
+          expect(capacity(regime)).toBeGreaterThanOrEqual(worst);
+        expect(capacity("recession")).toBeLessThan(
+          borrower.quarterlyRepaymentCapacityCents,
+        );
+      }
+    }
   });
 });

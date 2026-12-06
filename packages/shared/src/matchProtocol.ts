@@ -128,7 +128,19 @@ export interface PursueFinaleCommandPayload {
     | SellRecurringBusinessCommand
     | FundRecurringLoanCommand
     | CloseTransactionCommand
+    | BuyPropertyCommand
+    | SellPropertyCommand
     | { readonly type: "CONFIRM_INDEPENDENCE" };
+}
+export interface BuyPropertyCommand {
+  readonly type: "BUY_PROPERTY";
+  readonly catalogueId: string;
+  readonly principalCents: number;
+  readonly rateKind: "fixed" | "variable";
+}
+export interface SellPropertyCommand {
+  readonly type: "SELL_PROPERTY";
+  readonly assetId: string;
 }
 export interface CareerOfferView {
   readonly id: string;
@@ -153,14 +165,10 @@ export interface CareerOfferView {
 }
 
 export type PropertyCommand =
+  | BuyPropertyCommand
+  | SellPropertyCommand
   | {
-      readonly type: "BUY_PROPERTY";
-      readonly catalogueId: string;
-      readonly principalCents: number;
-      readonly rateKind: "fixed" | "variable";
-    }
-  | {
-      readonly type: "SELL_PROPERTY" | "RENOVATE_PROPERTY";
+      readonly type: "RENOVATE_PROPERTY";
       readonly assetId: string;
     }
   | {

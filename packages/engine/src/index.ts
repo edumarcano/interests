@@ -30,7 +30,7 @@ export * from "./transactions/cancelActiveTransaction";
 export * from "./transactions/model";
 export * from "./transactions/reservations";
 
-export const ENGINE_VERSION = "0.0.19";
+export const ENGINE_VERSION = "0.0.20";
 
 export const WORKSPACE_COMPATIBILITY = {
   engine: ENGINE_VERSION,

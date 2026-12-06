@@ -1,5 +1,6 @@
 import {
   calculateCashYieldBps,
+  NPC_REPAYMENT_CAPACITY_REGIME_BPS,
   OBJECTIVE_MEASUREMENT_RULES,
   OPERATING_RULES,
   PUBLIC_MARKET_INSTRUMENT_IDS,
@@ -50,6 +51,7 @@ import {
   type SettlementOutcome,
 } from "./obligations";
 import {
+  activateBusinessExpansion,
   planQuarterOperatingUpdate,
   recordBusinessOperatingObservations,
 } from "./operatingEconomy";
@@ -396,7 +398,16 @@ export function applyQuarterSettlement(
         loan,
         due,
         cents(
-          Math.min(due.amountDueCents, loan.quarterlyRepaymentCapacityCents),
+          Math.min(
+            due.amountDueCents,
+            Math.floor(
+              (loan.quarterlyRepaymentCapacityCents *
+                NPC_REPAYMENT_CAPACITY_REGIME_BPS[
+                  state.economy.currentRegime
+                ]) /
+                10_000,
+            ),
+          ),
         ),
         quarter,
       );
@@ -511,27 +522,9 @@ export function applyQuarterSettlement(
           asset.pendingAnnualProfitIncreaseCents === undefined
         )
           continue;
-        const { pendingAnnualProfitIncreaseCents, ...business } = asset;
         assetsById = {
           ...assetsById,
-          [business.id]: {
-            ...business,
-            ...(business.operatingModel
-              ? {
-                  operatingModel: {
-                    ...business.operatingModel,
-                    annualProfitAdjustmentCents: cents(
-                      business.operatingModel.annualProfitAdjustmentCents +
-                        pendingAnnualProfitIncreaseCents,
-                    ),
-                  },
-                }
-              : {}),
-            annualOperatingProfitCents: cents(
-              business.annualOperatingProfitCents +
-                pendingAnnualProfitIncreaseCents,
-            ),
-          },
+          [asset.id]: activateBusinessExpansion(asset),
         };
       }
       const operating = planQuarterOperatingUpdate(

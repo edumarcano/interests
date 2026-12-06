@@ -363,6 +363,15 @@ export function assertCompletionState(state: GameState): void {
       }
     }
     integer(progress.financingInterestReceivedCents);
+    if (progress.lastCareerRaiseQuarter !== null)
+      integer(progress.lastCareerRaiseQuarter, 1);
+    if (
+      progress.lastCareerRaiseQuarter !== null &&
+      progress.lastCareerRaiseQuarter > state.currentQuarter
+    )
+      throw new Error("Career raise quarter is in the future");
+    if (typeof progress.executiveCompanyGranted !== "boolean")
+      throw new Error("Invalid executive company grant flag");
     if (!Array.isArray(progress.publicMarketDisposals))
       throw new Error("Invalid market disposal evidence");
     for (const disposal of progress.publicMarketDisposals) {

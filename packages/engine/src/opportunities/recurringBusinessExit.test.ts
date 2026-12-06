@@ -31,10 +31,11 @@ function act(
   assertGameState(result.state);
   return result;
 }
-function start() {
+let proofSeed = "";
+function start(seed = proofSeed) {
   let state = createGame({
     gameId: "npc-buyer-proof",
-    seed: "npc-buyer-proof-24",
+    seed,
     playerIds: ids,
   });
   for (const id of ids)
@@ -46,8 +47,8 @@ function start() {
     state = act(state, id, { type: "SET_FOCUS", focus: "business" }).state;
   return state;
 }
-function ready() {
-  let state = start();
+function reachSellerSpotlight(seed: string) {
+  let state = start(seed);
   while (
     state.currentQuarter < 2 ||
     getActiveSpotlightPlayerId(state) !== seller
@@ -59,6 +60,19 @@ function ready() {
             type: "PASS_SPOTLIGHT",
           }).state;
   }
+  return state;
+}
+/** Ordinary Q2 draws are seeded; use the first seed whose seller is offered a matched buyer. */
+for (let index = 0; index < 400 && !proofSeed; index++) {
+  const candidate = `npc-buyer-proof-${index}`;
+  if (
+    reachSellerSpotlight(candidate).content.cardsByPlayer[seller]?.businessBuyer
+  )
+    proofSeed = candidate;
+}
+if (!proofSeed) throw new Error("Missing matched-buyer proof seed");
+function ready() {
+  const state = reachSellerSpotlight(proofSeed);
   expect(state.content.cardsByPlayer[seller]!.businessBuyer).toBeDefined();
   return state;
 }

@@ -125,6 +125,20 @@ interface RunGameInput {
   readonly objectiveMode: ActivePolicySimulationConfig["objectiveMode"];
   readonly targetObjectiveId?: ObjectiveId;
   readonly counts: Record<ObjectiveId, number>;
+  /** Optional read-only hooks for replay recording and diagnostics; they never affect play. */
+  readonly observer?: PolicyGameObserver;
+}
+
+export interface PolicyGameObserver {
+  readonly onAccepted?: (
+    actor: PlayerId,
+    command: WirePlayerCommand,
+    quarter: number,
+  ) => void;
+  readonly onFinish?: (
+    state: GameState,
+    seats: readonly { playerId: PlayerId; objectiveId: ObjectiveId }[],
+  ) => void;
 }
 
 export function runActivePolicyGame(
@@ -135,7 +149,7 @@ export function runActivePolicyGame(
     seed: input.seed,
     playerIds: STANDARD_SIMULATION_PLAYER_IDS,
   });
-  const ledger = createLedger();
+  const ledger = createLedger(input.observer);
   const seats: {
     playerId: PlayerId;
     objectiveId: ObjectiveId;
@@ -206,6 +220,7 @@ export function runActivePolicyGame(
       ledger,
     );
   }
+  input.observer?.onFinish?.(state, seats);
   return finishGame(state, seats, ledger);
 }
 
@@ -327,6 +342,7 @@ function send(
     );
     return { ok: false, state };
   }
+  ledger.observer?.onAccepted?.(actor, command, state.currentQuarter);
   return { ok: true, state: result.state };
 }
 
@@ -466,6 +482,7 @@ function ledgerFields(ledger: Ledger) {
 }
 
 interface Ledger {
+  observer?: PolicyGameObserver;
   rejections: Record<string, number>;
   career: CareerTotals;
   expansions: { count: number; totalInvestedCents: number };
@@ -483,8 +500,9 @@ interface Ledger {
   pendingFinaleKind: string | null;
 }
 
-function createLedger(): Ledger {
+function createLedger(observer?: PolicyGameObserver): Ledger {
   return {
+    ...(observer ? { observer } : {}),
     rejections: {},
     career: emptyCareerTotals(),
     expansions: { count: 0, totalInvestedCents: 0 },

@@ -13,6 +13,7 @@ import type {
 } from "@interests/shared";
 import type { ActionResult } from "../game/actions";
 import { nextDeterministicId } from "../game/deterministicIds";
+import type { EconomicActionFinalizer } from "../game/finalization";
 import { advanceSpotlight, getActiveSpotlightPlayerId } from "../game/round";
 import type {
   AssetAcquisitionBasis,
@@ -912,14 +913,88 @@ export function draftPropertyOwnerAction(
   }
 }
 
+/** Realized facts from a sole-owner property close, for objective finales only. */
+export type PropertyRealizedFacts =
+  | {
+      readonly kind: "property-acquisition";
+      readonly assetId: AssetId;
+      readonly priceCents: number;
+      readonly borrowedPrincipalCents: number;
+    }
+  | {
+      readonly kind: "property-sale";
+      readonly assetId: AssetId;
+      readonly grossConsiderationCents: number;
+      readonly netProceedsCents: number;
+    };
+
+/** Facts come from the realized draft and the pre-close quote, never from command data. */
+export function propertyRealizedFacts(
+  before: GameState,
+  draft: GameState,
+  playerId: PlayerId,
+  command: PropertyCommand,
+  authority: PropertyOwnerAuthority,
+): PropertyRealizedFacts | null {
+  if (command.type === "BUY_PROPERTY") {
+    const listing = PROPERTY_CATALOGUE.find(
+      (item) => item.id === command.catalogueId,
+    );
+    const created = Object.keys(draft.finance.assetsById).find(
+      (id) => !Object.hasOwn(before.finance.assetsById, id),
+    );
+    return listing && created
+      ? {
+          kind: "property-acquisition",
+          assetId: created as AssetId,
+          priceCents: cents(listing.marketValueCents),
+          borrowedPrincipalCents: cents(command.principalCents),
+        }
+      : null;
+  }
+  if (command.type === "SELL_PROPERTY") {
+    const asset = before.finance.assetsById[command.assetId as AssetId];
+    const quote = propertyManagement(before, playerId, authority).find(
+      (item) => item.assetId === command.assetId,
+    );
+    return asset?.kind === "property" && quote
+      ? {
+          kind: "property-sale",
+          assetId: asset.id,
+          grossConsiderationCents: cents(asset.marketValueCents),
+          netProceedsCents: cents(quote.netSaleProceedsCents),
+        }
+      : null;
+  }
+  return null;
+}
 /** Sole-owner direct actions retain the existing atomic spotlight/settlement boundary. */
 export function applyPropertyCommand(
   state: GameState,
   playerId: PlayerId,
   command: PropertyCommand,
+  finalize?: EconomicActionFinalizer<PropertyRealizedFacts>,
 ): ActionResult {
   const draft = draftPropertyOwnerAction(state, playerId, command);
   if (!draft.ok) return draft;
+  if (finalize) {
+    const facts = propertyRealizedFacts(
+      state,
+      draft.state,
+      playerId,
+      command,
+      "sole-owner",
+    );
+    if (!facts)
+      return { ok: false, state, code: "INVALID_ACTION", journalEntries: [] };
+    return finalize({
+      before: state,
+      draft: draft.state,
+      actorPlayerId: playerId,
+      journalEntries: draft.journalEntries,
+      facts,
+    });
+  }
   const advanced = advanceSpotlight(draft.state, playerId);
   if (!advanced.ok) return { ...advanced, state, journalEntries: [] };
   return {
