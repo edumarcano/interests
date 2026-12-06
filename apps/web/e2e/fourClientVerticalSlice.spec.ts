@@ -70,6 +70,8 @@ test.describe("Standard V1 four-client quarter", () => {
         ).toBeVisible();
         await page.locator('[data-testid^="objective-card-"]').first().click();
         await page.getByTestId("confirm-objective-btn").click();
+      }
+      for (const page of pages) {
         await expect(page.getByTestId("round-start-view")).toBeVisible();
         await expect(
           page.getByTestId("recurring-opportunity-panel"),
