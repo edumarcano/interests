@@ -1034,3 +1034,23 @@ The strict `PURSUE_FINALE` wrapper carries one existing economic action, or `CON
 | Wealth Architect | Deploy or reallocate $200,000. For a fund basket count the larger side of the trade so reinvested sale proceeds count once. Retain current eligibility. |
 
 Qualified Magnates and Financiers also receive a private standing offer independently of the ordinary quarterly draw. The landmark uses the authored residential court at its listed $650,000 price and ordinary cash/mortgage underwriting. The independent equipment renewal request lends the required $150,000 for six quarters under the existing fixed market APR formula and an authored repayment budget. Both are rebuilt from the current quarter and rule data without consuming random draws, replacing an ordinary card or minting a persistent ID. The normal closing path uses a temporary matched draft. A successful explicit finale assigns one canonical opportunity ID and commits the purchase or funded loan. A failed quote or eligibility check leaves the original card, cash, counters and history intact.
+
+## ARCH-051 - M8 balance and finale calibration
+
+**Status:** Accepted prototype calibration
+**Date:** December 6, 2026
+
+The 40-game `active-policy-v1` baseline (`m8-baseline`) showed 45% safety draws, 19 of 19 Executive Owner wins (median Q17), five objectives with no wins, 25.6 major raises per game, passive review cards at 82% of draws, 432 uncapped expansions and every `seasonal-freight-loan` defaulting. The user approved the four corrections below. All values are `[PROTOTYPE]` and are recorded in `GAME_DESIGN.md` section 6.5.2 and 18. Compatibility is engine `0.0.20`, rules `0.0.14`, shared `0.0.21` and persistence `0.0.17`. Older snapshots require their compatible builds; no conversion is provided.
+
+| Area | Decision |
+| --- | --- |
+| Career bounds | `PlayerProgress` gains `lastCareerRaiseQuarter` and `executiveCompanyGranted`. `steady` and `major` need a two-quarter gap and are not offered at the `CAREER_SALARY_CAP_CENTS` ($300,000) cap; raises clamp at the cap. A player may take the executive ownership position once. Only the Executive Owner finale may repeat it, because that objective already requires the executive tier. The managed company becomes $100,000 enterprise value earning $14,000/year after labor, and the executive raise is 25%. |
+| Recurring deck | Review cards are `fallbackOnly`. `recurringCandidateWeights` uses them only when no external acquisition, lending or exit template qualifies, so generation never has an empty pool. Established service group and residential income court are major. |
+| Expansion economics | `businessGrowthCostPerAnnualProfitUnit` is 5 with exact half-up rounding; a gain that rounds to zero is `INVALID_EXPANSION`. Activation adds revenue at the company's own variable-cost ratio instead of a flat profit adjustment, so later macro revenue moves scale the increment and `annualProfitAdjustmentCents` is unchanged. Each company may expand each quarter by at most max($10,000, 25% of enterprise value); beyond that the engine returns `EXPANSION_CAP_EXCEEDED`. |
+| Market borrowers | `NPC_REPAYMENT_CAPACITY_REGIME_BPS` scales stated capacity by the settled quarter's regime: full in expansion, overheating and recovery, 96% in slowdown and 82% in recession. Authored capacities now exceed their installments with that margin. |
+| Property | Catalogue and recurring rents give an 8-9% net cap rate against fixed mortgage debt service. |
+| Finales | `PURSUE_FINALE` also carries `BUY_PROPERTY` and `SELL_PROPERTY`. Property Magnate may finish with a property purchase, a catalogue purchase or a property-acquisition consent close. Deal Maker may finish with a property purchase or sale, matched business sale, secondary stake sale or shared acquisition; public-market trades no longer qualify. |
+| Targets | Founder, Property Magnate, Independent, Capital Allocator, Financier, Deal Maker, Executive Owner and Wealth Architect targets are recalibrated in `OBJECTIVE_TARGETS` to the simulated Q16-Q24 range. |
+| Policy and tests | `spotlightPolicy.ts` pursues all eight objectives from recipient projections and public rules only. Acceptance replaces eight scripted plans with two golden command-log replays plus policy-driven reachability witnesses by seed prefix and game index. |
+
+The numbers are simulation calibration, not a claim of human balance. Human playtests remain required.

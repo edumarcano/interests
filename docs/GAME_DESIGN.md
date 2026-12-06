@@ -4,9 +4,9 @@
 
 Agreed game systems, prototype financial rules, and implementation handoff.
 
-> **Version:** 0.5
+> **Version:** 0.6
 >
-> **Date:** November 16, 2026
+> **Date:** December 6, 2026
 >
 > **Status:** Financial foundation implemented; full M7 policies approved, activation pending
 
@@ -311,13 +311,27 @@ V1 should favor reusable templates rather than hundreds of bespoke code paths. A
 | Investigation | One optional property/business information level; 0.25% of asking price, minimum $100, maximum $1,000; facts generated once. |
 | Cancellation | Release funding reservations; investigation fees remain spent. |
 | Consent | Every binding contribution/consent uses the same terms revision; changed terms invalidate affected acceptances. No recursive borrowing chains. |
-| Availability | Larger-deal weights rise from Q9; quick choices remain the majority. Cover every objective route and useful trade-off rather than require 60-80 templates. |
+| Availability | Larger-deal weights rise from Q9. Draws are real external opportunities only (acquisitions, lending, exits); persistent Career, Public Markets, Business and Property panels stay available on screen. Passive review cards appear only as a deterministic safety fallback when no external template qualifies. Cover every objective route and useful trade-off rather than require 60-80 templates. |
 
 Targeted/open offers and scarce public bids remain within one active transaction. Primary equity puts cash into the company; secondary sales pay the owner. No human refusal may block every route. Remove the M6 Q1 free-company fixture from ordinary finished Standard setup; retain it as an explicitly named diagnostic scenario. Production generation must never grant one seat that demonstration windfall.
 
 **Shared asset decisions:** All current owners must confirm the same terms before spending company reserves on expansion, or selling, refinancing, or renovating a jointly owned property. A sole owner can act directly, subject to the usual closing rules.
 
 **Scarce auctions:** Each eligible seat submits one sealed, cash-backed bid or passes. Resolve when all eligible seats respond. The highest bidder wins and pays their own bid; the first server-accepted bid wins an exact tie. The spotlight initiator may cancel before resolution and release all reservations; release losing reservations on resolution.
+
+### 6.5.2 M8 balance and pacing calibration [PROTOTYPE]
+
+These values come from the 40-game `active-policy-v1` baseline (`m8-baseline`) and its rebalanced rerun (`m8-rebalanced`). They are calibrated prototype constants, not a human-playtest claim.
+
+| Area | v0.6 prototype value |
+| --- | --- |
+| Career raises | `steady` and `major` raises are offered only when no raise was taken in the previous two quarters. Annual labor compensation is capped at $300,000; raises clamp at the cap and are not offered at it. |
+| Executive position | One ownership-position company per match, except that the Executive Owner finale may repeat the purchase once. The company is a $100,000 managed company earning $14,000/year after labor; executive raise is 25%. |
+| Recurring deck | Passive review cards are removed from normal draws. Residential income court and established service group are major deals. |
+| Business expansion | Cost is 5x the added annual profit (20% yield) using exact half-up rounding. The gain arrives as revenue at the company cost structure, so macro revenue movements scale it. A company may expand each quarter by at most the greater of $10,000 or 25% of its enterprise value. |
+| Market borrowers | Seasonal freight capacity is $27,000/quarter. Capacity is paid in full in expansion, overheating and recovery, 96% in slowdown and 82% in recession. |
+| Property | Catalogue and recurring rents are calibrated to an 8-9% net cap rate against fixed mortgage debt service. |
+| Objective targets | Updated in sections 18.1-18.5. |
 
 # 7. Economic simulation [LOCKED]
 
@@ -689,7 +703,7 @@ This scoring model is a prototype balance rule. G7 retains variant fairness, str
 
 The ordinary ending requires an earned objective finale; no fixed-round ranking awards victory. The approved M7 failsafe settles Quarter 32 exactly once and records a draw if no finale has already won. No Quarter 33 content or gameplay RNG draws occur. Do not present a countdown to an administrative winner.
 
-- Early play establishes positions. From Q9, increase larger-deal availability while keeping quick opportunities the majority. This changes availability, not objective thresholds or automatic wealth.
+- Early play establishes positions. From Q9, increase larger-deal availability; every ordinary draw is a real external opportunity. This changes availability, not objective thresholds or automatic wealth.
 
 - A player can quietly become eligible, then initiate a visible culminating move. This preserves surprise while still creating a tense closing sequence rather than an accidental instant win.
 
@@ -1215,29 +1229,29 @@ The eight objective identities and the two-choice, unique-objective setup remain
 
 | **Objective**    | **Eligibility requirements**                                                                                                                                                                                                              | **Culminating move**                                                         |
 |------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
-| Founder          | Control more than 50% of an operating company; player business equity at least \$1.0M; annual company operating profit at least \$250k; business debt no more than 50% of enterprise value; positive profit in two consecutive quarters.  | Expansion or acquisition around \$300k+, or a qualifying successful exit.    |
-| Property Magnate | Attributable property value at least \$1.8M; equity at least \$500k; net property cash flow at least \$60k/year; portfolio LTV no more than 70%; meaningful ownership in at least three properties. Existing control requirements remain. | Landmark property acquisition of \$600k+; development is not required in V1. |
+| Founder          | Control more than 50% of an operating company; player business equity at least \$300k; annual company operating profit at least \$100k; business debt no more than 50% of enterprise value; positive profit in two consecutive quarters.  | Expansion or acquisition of \$120k+, or a qualifying successful exit.    |
+| Property Magnate | Attributable property value at least \$1.4M; equity at least \$400k; net property cash flow at least \$40k/year; portfolio LTV no more than 70%; meaningful ownership in at least three properties. Existing control requirements remain. | Property acquisition of \$500k+ (catalogue plaza or landmark); development is not required in V1. |
 
 ## 18.2 Freedom and capital-allocation objectives [PROTOTYPE]
 
 | **Objective**     | **Eligibility requirements**                                                                                                                                                                                                                                      | **Culminating move**                                                                                           |
 |-------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------|
-| Independent       | Trailing non-employment cash flow at least 1.5x living expenses; at least three meaningful sources across two categories; liquid reserves cover six months of expenses; no source contributes more than 60%. Maintain the qualitative debt/resilience safeguards. | Leave active employment or self-employment; recalculate without labor-dependent earnings and remain qualified. |
-| Capital Allocator | Invested equity at least \$750k; at least four material holdings across two asset categories; no holding over 45%; investment income at least \$35k/year. No dominant owner-operated asset.                                                                       | Strategic investment of \$150k+ while preserving eligibility.                                                  |
+| Independent       | Trailing non-employment cash flow at least 1.25x living expenses; at least three meaningful sources across two categories; liquid reserves cover six months of expenses; no source contributes more than 60%. Maintain the qualitative debt/resilience safeguards. | Leave active employment or self-employment; recalculate without labor-dependent earnings and remain qualified. |
+| Capital Allocator | Invested equity at least \$850k; at least four material holdings across two asset categories; no holding over 45%; investment income at least \$35k/year. No dominant owner-operated asset.                                                                       | Strategic investment of \$150k+ while preserving eligibility.                                                  |
 
 ## 18.3 Financing and transaction objectives [PROTOTYPE]
 
 | **Objective** | **Eligibility requirements**                                                                                                                                                             | **Culminating move**                                 |
 |---------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------|
-| Financier     | Performing financing book at least \$300k; cumulative earned financing profit at least \$75k; at least three meaningful contracts across two borrowers; liquid reserves at least \$100k. | Fund a major transaction with \$150k+ of capital.    |
-| Deal Maker    | Current net worth at least \$750k; cumulative realized deal gains at least \$250k; at least three material profitable transactions across more than one category/counterparty.           | Complete a transformative transaction worth \$400k+. |
+| Financier     | Performing financing book at least \$250k; cumulative earned financing profit at least \$45k; at least three meaningful contracts across two borrowers; liquid reserves at least \$100k. | Fund a major transaction with \$150k+ of capital.    |
+| Deal Maker    | Current net worth at least \$600k; cumulative realized deal gains at least \$20k; at least two material profitable transactions across more than one category/counterparty.           | Complete a transformative property, business or stake transaction worth \$300k+. |
 
 ## 18.4 Career and generalist objectives [PROTOTYPE]
 
 | **Objective**    | **Eligibility requirements**                                                                                                                                                                                 | **Culminating move**                                                                              |
 |------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
-| Executive Owner  | Executive career tier; employment income at least \$180k/year; productive ownership equity at least \$500k; recurring non-salary income at least \$30k/year; liquidity at least \$75k.                       | Take an executive ownership position worth or requiring approximately \$100k+ in equity exposure. |
-| Wealth Architect | Net worth at least \$1.0M; liquid capital at least \$150k; annual recurring surplus at least \$70k; at least three productive asset classes; debt/assets no more than 45%; no holding over 50% of net worth. | Reallocate or deploy \$200k+ while remaining eligible.                                            |
+| Executive Owner  | Executive career tier; employment income at least \$220k/year; productive ownership equity at least \$900k; recurring non-salary income at least \$40k/year; liquidity at least \$75k.                       | Take an executive ownership position worth or requiring approximately \$100k+ in equity exposure. |
+| Wealth Architect | Net worth at least \$850k; liquid capital at least \$100k; annual recurring surplus at least \$70k; at least three productive asset classes; debt/assets no more than 55%; no holding over 50% of net worth. | Reallocate or deploy \$200k+ while remaining eligible.                                            |
 
 ## 18.5 Shared measurement and finale rules [PROTOTYPE]
 
@@ -1260,13 +1274,13 @@ Protected annual living costs are the greater of current annual living cost and 
 
 | Objective | Exact finale minimum and resulting-position rule |
 | --- | --- |
-| Founder | $300,000 expansion/acquisition while retaining eligibility; or entire qualifying stake exit yielding at least $1,000,000 net after related debt/fees and a clean resulting balance sheet. The exit replaces continued ownership tests. |
-| Property Magnate | $600,000 landmark acquisition; retain required portfolio tests. |
+| Founder | $120,000 expansion/acquisition while retaining eligibility; or entire qualifying stake exit yielding at least $600,000 net after related debt/fees and a clean resulting balance sheet. The exit replaces continued ownership tests. |
+| Property Magnate | $500,000 property acquisition (catalogue purchase, consent close or landmark); retain required portfolio tests. |
 | Independent | Leave employment/owner work and pass no-labor income, debt and reserve checks. Already-not-working players explicitly confirm independence under the same checks. Replacement labor costs remain. |
 | Capital Allocator | $150,000 strategic investment; retain eligibility. |
 | Financier | $150,000 genuinely funded transaction; retain performing-book/liquidity requirements. |
-| Deal Maker | $400,000 transformative transaction; retain wealth/gain/history requirements. |
-| Executive Owner | $100,000 executive ownership exposure; retain career/financial requirements. |
+| Deal Maker | $300,000 transformative transaction: property purchase or sale, business sale, stake sale or shared acquisition; public-market trades no longer qualify. Retain wealth/gain/history requirements. |
+| Executive Owner | $100,000 executive ownership exposure through the position purchase, which this finale may repeat once; retain career/financial requirements. |
 | Wealth Architect | $200,000 deployment/reallocation, counting each dollar once; retain eligibility. |
 
 Only the spotlight initiator's explicitly sought finale may award victory. Other participants gain ordinary progress and may pursue their own finale on a later spotlight. Recheck after all closing costs, accrued interest and immediate effects; a valid finale ends the match before spotlight advancement or further quarter settlement, including in the fourth spotlight. Ordinary eligibility or ordinary closing never automatically wins. Finales remain visible economic transactions without exposing hidden objectives or exact private progress.
@@ -1366,5 +1380,6 @@ The initial extension would focus on salary rather than uncertain rent, business
 | **0.3**     | September 5, 2026 | Added capacity-based progression, discovery/execution eligibility, full-quarter settlement, fixed versus seeded numbers, starting financial fixtures, asset/economic calibration, lending, numeric objectives/finales, Income Acceleration deferral, and implementation handoff. Reconciled business equity and recorded outstanding validation decisions. |
 | **0.4**     | September 8, 2026 | Locked G1 round flow and deterministic rotating spotlight policy (`rotating-seat-v1`) for Standard V1: no mandatory synchronous planning phase, continuous off-spotlight background preparation, spotlight-exclusive major transaction initiation, single unresolved transaction concurrency boundary, and quarterly settlement after the 4th spotlight. Broader reaction mechanics preserved. |
 | **0.5** | November 16, 2026 | Approved M7 completion policies for bank/ownership contracts, coherent operations and recurring content, objective measurement/finales, immediate victory and Q32 safety draw. Functional activation remains pending; M8 retains empirical balance and human playtests. |
+| **0.6** | December 6, 2026 | M8 balance and pacing calibration from the 40-game active-policy baseline: career raise cooldown, salary cap and one executive company per match, external-only recurring draws, 5:1 macro-sensitive capped expansion, regime-aware market borrower capacity, calibrated property rents, and recalibrated objective targets with property and deal finales. |
 
-Canonical checkpoint v0.5: approved M7 completion policies alongside the implemented financial foundation; functional activation and complete-match evidence remain pending.
+Canonical checkpoint v0.6: M7 completion policies are active; M8 prototype balance values are calibrated by simulation (section 6.5.2) and still await human playtests.

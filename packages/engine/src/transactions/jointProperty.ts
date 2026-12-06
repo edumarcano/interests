@@ -4,9 +4,14 @@ import {
   type JointPropertyCommand,
   type PlayerId,
 } from "@interests/shared";
-import { draftPropertyOwnerAction } from "../finance/propertyActions";
+import {
+  draftPropertyOwnerAction,
+  type PropertyRealizedFacts,
+  propertyRealizedFacts,
+} from "../finance/propertyActions";
 import type { ActionErrorCode, ActionResult } from "../game/actions";
 import { nextDeterministicId } from "../game/deterministicIds";
+import type { EconomicActionFinalizer } from "../game/finalization";
 import {
   advanceSpotlight,
   cancelActiveTransactionAndAdvanceSpotlight,
@@ -147,6 +152,7 @@ export function applyJointPropertyConsent(
   state: GameState,
   actor: PlayerId,
   command: ConsentTransactionCommand,
+  finalize?: EconomicActionFinalizer<PropertyRealizedFacts>,
 ): ActionResult {
   const reject = (code: ActionErrorCode): ActionResult => ({
     ok: false,
@@ -226,6 +232,26 @@ export function applyJointPropertyConsent(
     "unanimous-owners",
   );
   if (!draft.ok) return { ...draft, state, journalEntries: [] };
+  if (finalize) {
+    const facts = propertyRealizedFacts(
+      state,
+      draft.state,
+      actor,
+      jointPropertyCommand(tx),
+      "unanimous-owners",
+    );
+    if (!facts) return reject("INVALID_ACTION");
+    return finalize({
+      before: state,
+      draft: draft.state,
+      actorPlayerId: actor,
+      journalEntries: draft.journalEntries.map((entry) => ({
+        ...entry,
+        relatedTransactionId: tx.id,
+      })),
+      facts,
+    });
+  }
   const advanced = advanceSpotlight(draft.state, actor);
   if (!advanced.ok) return { ...advanced, state, journalEntries: [] };
   return {

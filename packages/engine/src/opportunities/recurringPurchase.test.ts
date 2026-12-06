@@ -175,7 +175,7 @@ describe("recurring NPC acquisitions through production commands", () => {
         kind: "property",
         marketKind: "residential",
         marketValueCents: 15_500_000,
-        scheduledQuarterlyRentCents: 450_000,
+        scheduledQuarterlyRentCents: 520_000,
         cashCents: quote.assetReserveCents,
       });
       expect(

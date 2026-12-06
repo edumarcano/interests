@@ -31,6 +31,31 @@ export interface BusinessExpansionRealizedFacts {
   readonly ownerContributionCents: Cents;
 }
 
+/** Largest single-quarter expansion: 25% of current EV with a $10,000 floor. */
+export function businessExpansionCapCents(
+  enterpriseValueCents: number,
+): number {
+  return Math.max(
+    OPERATING_RULES.businessExpansionCapFloorCents,
+    Math.floor(
+      (enterpriseValueCents * OPERATING_RULES.businessExpansionCapBps) / 10_000,
+    ),
+  );
+}
+
+/** Exact HALF_UP integer gain from the cost-per-profit ratio; null when the gain rounds to zero. */
+export function expansionAnnualProfitGainCents(
+  investmentCents: number,
+): number | null {
+  const ratio = OPERATING_RULES.businessGrowthCostPerAnnualProfitUnit;
+  if (!Number.isSafeInteger(investmentCents) || investmentCents <= 0)
+    return null;
+  const gain =
+    Math.floor(investmentCents / ratio) +
+    (2 * (investmentCents % ratio) >= ratio ? 1 : 0);
+  return gain > 0 ? gain : null;
+}
+
 export function expandBusinessAndAdvanceSpotlight(
   state: GameState,
   actor: PlayerId,
@@ -198,18 +223,20 @@ export function applyCompanyExpansion(
   });
   const asset = state.finance.assetsById[assetId];
   if (asset?.kind !== "business") return reject("UNKNOWN_ASSET");
-  const ratio = OPERATING_RULES.businessGrowthCostPerAnnualProfitUnit;
   if (
     !Number.isSafeInteger(investmentCents) ||
     investmentCents <= 0 ||
-    investmentCents % ratio !== 0 ||
     asset.pendingAnnualProfitIncreaseCents !== undefined
   )
     return reject("INVALID_EXPANSION");
+  const gain = expansionAnnualProfitGainCents(investmentCents);
+  if (gain === null) return reject("INVALID_EXPANSION");
+  if (investmentCents > businessExpansionCapCents(asset.enterpriseValueCents))
+    return reject("EXPANSION_CAP_EXCEEDED");
   if (investmentCents > asset.cashCents) return reject("INSUFFICIENT_FUNDS");
   if (state.counters.journal >= Number.MAX_SAFE_INTEGER)
     return reject("JOURNAL_ID_EXHAUSTED");
-  const increase = cents(investmentCents / ratio);
+  const increase = cents(gain);
   if (!Number.isSafeInteger(asset.annualOperatingProfitCents + increase))
     return reject("DESTINATION_OVERFLOW");
 

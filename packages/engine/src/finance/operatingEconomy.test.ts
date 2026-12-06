@@ -5,11 +5,13 @@ import { createGame } from "../game/createGame";
 import { applyPlayerCommand } from "../game/playerCommand";
 import { projectPlayerGameState } from "../game/playerView";
 import { assertGameState } from "../invariants/assertGameState";
-import type { GameState } from "../model/gameState";
+import type { BusinessAsset, GameState } from "../model/gameState";
 import { createRandomState } from "../random/prng";
+import { calculateBusinessOperatingInputs } from "./businessPerformance";
 import { drawMarketNoiseBps, generateQuarterMarketUpdate } from "./economy";
 import { cents } from "./money";
 import {
+  activateBusinessExpansion,
   indexQuarterlyAmountCents,
   nextPropertyOccupancyBps,
   nextQuarterBaseRateBps,
@@ -374,5 +376,39 @@ describe("active business operating models", () => {
         lastMarketReturnsBps: null,
       });
     }
+  });
+});
+
+describe("business expansion activation", () => {
+  it("adds capacity as revenue so later macro moves scale the increment", () => {
+    const state = ready("expansion-macro");
+    const business = Object.values(state.finance.assetsById).find(
+      (asset): asset is BusinessAsset =>
+        asset.kind === "business" && asset.operatingModel !== undefined,
+    );
+    if (!business) throw new Error("Expected an opening company with a model");
+    const increase = cents(1_000_000);
+    const activated = activateBusinessExpansion({
+      ...business,
+      pendingAnnualProfitIncreaseCents: increase,
+    });
+    expect(activated).not.toHaveProperty("pendingAnnualProfitIncreaseCents");
+    expect(activated.annualRevenueCents).toBeGreaterThan(
+      business.annualRevenueCents,
+    );
+    expect(activated.operatingModel).toEqual(business.operatingModel);
+    const gain =
+      activated.annualOperatingProfitCents -
+      business.annualOperatingProfitCents;
+    expect(Math.abs(gain - increase)).toBeLessThanOrEqual(2);
+    // A same-sized revenue contraction removes more profit from the expanded company.
+    const downturn = (asset: BusinessAsset) =>
+      calculateBusinessOperatingInputs(
+        asset.annualRevenueCents,
+        -500,
+        asset.operatingModel!,
+      ).annualOperatingProfitCents;
+    const flatBefore = downturn(business) + increase;
+    expect(downturn(activated)).toBeLessThan(flatBefore);
   });
 });

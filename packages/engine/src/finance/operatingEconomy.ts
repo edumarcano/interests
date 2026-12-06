@@ -11,6 +11,7 @@ import {
 import type { AssetId, PlayerId } from "@interests/shared";
 import type {
   Asset,
+  BusinessAsset,
   GameState,
   RecurringPersonalFinance,
 } from "../model/gameState";
@@ -115,6 +116,65 @@ export function nextPropertyOccupancyBps(
         OPERATING_RULES.maxQuarterlyOccupancyStepBps,
       )
   );
+}
+
+/**
+ * Activate a scheduled expansion by growing operating revenue at the company's
+ * own cost structure, so later macro revenue movements scale the added capacity.
+ * Companies without a revenue-cost model keep the flat profit increment.
+ */
+export function activateBusinessExpansion(asset: BusinessAsset): BusinessAsset {
+  const { pendingAnnualProfitIncreaseCents: increase, ...business } = asset;
+  if (increase === undefined) return asset;
+  const model = business.operatingModel;
+  const contributionCents = model
+    ? model.referenceAnnualRevenueCents -
+      model.referenceAnnualNonLaborCostsCents
+    : 0;
+  if (!model || contributionCents <= 0)
+    return {
+      ...business,
+      ...(model
+        ? {
+            operatingModel: {
+              ...model,
+              annualProfitAdjustmentCents: cents(
+                model.annualProfitAdjustmentCents + increase,
+              ),
+            },
+          }
+        : {}),
+      annualOperatingProfitCents: cents(
+        business.annualOperatingProfitCents + increase,
+      ),
+    };
+  const addedRevenueCents = cents(
+    new FinanceDecimal(increase)
+      .times(model.referenceAnnualRevenueCents)
+      .dividedBy(contributionCents)
+      .round()
+      .toNumber(),
+  );
+  const annualRevenueCents = cents(
+    business.annualRevenueCents + addedRevenueCents,
+  );
+  const before = calculateBusinessOperatingInputs(
+    business.annualRevenueCents,
+    0,
+    model,
+  ).annualOperatingProfitCents;
+  const after = calculateBusinessOperatingInputs(
+    annualRevenueCents,
+    0,
+    model,
+  ).annualOperatingProfitCents;
+  return {
+    ...business,
+    annualRevenueCents,
+    annualOperatingProfitCents: cents(
+      business.annualOperatingProfitCents + (after - before),
+    ),
+  };
 }
 
 export interface QuarterOperatingUpdate {

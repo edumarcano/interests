@@ -19,6 +19,8 @@ export type RecurringCategory = (typeof RECURRING_CATEGORIES)[number];
 export interface RecurringContentTemplate {
   readonly id: string;
   readonly finaleOnly?: true;
+  /** Passive review used only when no external opportunity qualifies for a player. */
+  readonly fallbackOnly?: true;
   readonly name: string;
   readonly category: RecurringCategory;
   readonly intensity: "quick" | "standard" | "major";
@@ -62,6 +64,7 @@ const templates: readonly RecurringContentTemplate[] = [
   },
   {
     id: "career-review",
+    fallbackOnly: true,
     name: "Review your career options",
     category: "career",
     intensity: "quick",
@@ -75,6 +78,7 @@ const templates: readonly RecurringContentTemplate[] = [
   },
   {
     id: "fund-allocation",
+    fallbackOnly: true,
     name: "Review your fund allocation",
     category: "markets",
     intensity: "quick",
@@ -88,6 +92,7 @@ const templates: readonly RecurringContentTemplate[] = [
   },
   {
     id: "company-review",
+    fallbackOnly: true,
     name: "Review your company",
     category: "business",
     intensity: "quick",
@@ -102,6 +107,7 @@ const templates: readonly RecurringContentTemplate[] = [
   },
   {
     id: "property-review",
+    fallbackOnly: true,
     name: "Review your property",
     category: "property",
     intensity: "quick",
@@ -152,7 +158,7 @@ const templates: readonly RecurringContentTemplate[] = [
     facts: {
       kind: "property",
       marketValueCents: 15_500_000,
-      scheduledQuarterlyRentCents: 450_000,
+      scheduledQuarterlyRentCents: 520_000,
       occupancyBps: 9500,
       operatingExpenseRatioBps: 3500,
     },
@@ -162,7 +168,7 @@ const templates: readonly RecurringContentTemplate[] = [
     name: "Residential income court",
     category: "property",
     propertyMarketKind: "residential",
-    intensity: "standard",
+    intensity: "major",
     baseWeight: 1,
     askingPriceCents: 65_000_000,
     minimumCashCents: 67_957_500,
@@ -172,7 +178,7 @@ const templates: readonly RecurringContentTemplate[] = [
     facts: {
       kind: "property",
       marketValueCents: 67_000_000,
-      scheduledQuarterlyRentCents: 1_800_000,
+      scheduledQuarterlyRentCents: 2_200_000,
       occupancyBps: 9500,
       operatingExpenseRatioBps: 3500,
     },
@@ -192,7 +198,7 @@ const templates: readonly RecurringContentTemplate[] = [
     facts: {
       kind: "property",
       marketValueCents: 112_000_000,
-      scheduledQuarterlyRentCents: 3_300_000,
+      scheduledQuarterlyRentCents: 3_900_000,
       occupancyBps: 9200,
       operatingExpenseRatioBps: 3500,
     },
@@ -205,7 +211,7 @@ const templates: readonly RecurringContentTemplate[] = [
     },
     name: "Established service group",
     category: "business",
-    intensity: "standard",
+    intensity: "major",
     baseWeight: 1,
     askingPriceCents: 100_000_000,
     minimumCashCents: 104_550_000,

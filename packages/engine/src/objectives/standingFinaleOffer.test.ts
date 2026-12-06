@@ -58,7 +58,7 @@ it("keeps the standing offer private and commits it only through an explicit, fu
       principalCents: 30_000_000,
       annualRateBps: 1_350,
       termQuarters: 8,
-      quarterlyRepaymentCapacityCents: 5_000_000,
+      quarterlyRepaymentCapacityCents: 9_000_000,
     });
     if (!funded.ok) throw new Error(funded.code);
     state = funded.state;
@@ -184,7 +184,7 @@ it("wins and rolls back cleanly on a standing financing finale in the actual Q32
       principalCents: 30_000_000,
       annualRateBps: 1_350,
       termQuarters: 8,
-      quarterlyRepaymentCapacityCents: 5_000_000,
+      quarterlyRepaymentCapacityCents: 9_000_000,
     });
     if (!funded.ok) throw new Error(funded.code);
     current = funded.state;
