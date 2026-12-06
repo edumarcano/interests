@@ -1,9 +1,11 @@
 import {
+  applyAction,
   cents,
   createGame,
   createRandomState,
   type GameState,
   generateRecurringContent,
+  settleQuarter,
 } from "@interests/engine";
 import {
   asMatchId,
@@ -163,4 +165,93 @@ it("allowlists recurring card DTOs and keeps unseen persistent facts out of ever
   for (const recipient of state.playerOrder)
     if (recipient !== owner)
       expect(view(revealed, recipient)).toEqual(view(state, recipient));
+});
+
+it("keeps rival receipt facts and the hidden regime out of every server projection", () => {
+  let state = createGame({
+    gameId: "receipt-projection",
+    seed: "receipt-projection",
+    playerIds: ["p1", "p2", "p3", "p4"].map(asPlayerId),
+  });
+  for (const playerId of state.playerOrder) {
+    const chosen = applyAction(state, {
+      type: "CHOOSE_OBJECTIVE",
+      playerId,
+      objectiveId: state.players[playerId]!.offeredObjectiveIds[0],
+    });
+    if (!chosen.ok) throw new Error(chosen.code);
+    state = chosen.state;
+  }
+  const settled = settleQuarter(state, { quarter: 1 });
+  if (!settled.ok) throw new Error(settled.code);
+  const after = settled.state;
+  const outcome = after.finance.lastSettlement!;
+  const rival = after.playerOrder[0]!;
+  const tampered: GameState = {
+    ...after,
+    finance: {
+      ...after.finance,
+      lastSettlement: {
+        ...outcome,
+        cashSummaryByPlayer: {
+          ...outcome.cashSummaryByPlayer,
+          [rival]: {
+            ...outcome.cashSummaryByPlayer[rival]!,
+            openingCashCents: cents(
+              outcome.cashSummaryByPlayer[rival]!.openingCashCents + 4_242,
+            ),
+          },
+        },
+        marketRevaluationByPlayer: {
+          ...outcome.marketRevaluationByPlayer,
+          [rival]: outcome.marketRevaluationByPlayer[rival]!.map((line) => ({
+            ...line,
+            dividendCents: cents(line.dividendCents + 3),
+          })),
+        },
+        propertySettlements: outcome.propertySettlements.map((row) =>
+          (after.finance.assetsById[row.assetId]?.ownershipByPlayerPpm[rival] ??
+            0) > 0
+            ? { ...row, distributionsByPlayer: { [rival]: cents(987_654) } }
+            : row,
+        ),
+      },
+    },
+    economy: {
+      ...after.economy,
+      lastMarketUpdate: {
+        ...after.economy.lastMarketUpdate!,
+        regimeUsed:
+          after.economy.lastMarketUpdate!.regimeUsed === "recession"
+            ? "recovery"
+            : "recession",
+      },
+    },
+  };
+  for (const recipient of after.playerOrder) {
+    const original = view(after, recipient);
+    const json = JSON.stringify(original);
+    expect(json).not.toContain("regimeUsed");
+    expect(json).not.toContain("currentRegime");
+    expect(original.economicConditions?.lastMarketReturnsBps).toEqual(
+      after.economy.lastMarketUpdate!.returnBpsByInstrument,
+    );
+    if (recipient !== rival) {
+      expect(view(tampered, recipient)).toEqual(original);
+      for (const row of outcome.propertySettlements)
+        if (
+          (after.finance.assetsById[row.assetId]?.ownershipByPlayerPpm[
+            recipient
+          ] ?? 0) === 0
+        )
+          expect(json).not.toContain(`"${row.assetId}"`);
+    } else {
+      expect(original.self.lastSettlement?.cashSummary.openingCashCents).toBe(
+        outcome.cashSummaryByPlayer[rival]!.openingCashCents,
+      );
+    }
+    expect(view(tampered, recipient).economicConditions).toEqual(
+      original.economicConditions,
+    );
+  }
 });

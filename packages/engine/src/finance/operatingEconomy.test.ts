@@ -367,8 +367,11 @@ describe("active business operating models", () => {
       ).not.toContain("operatingRandom");
       expect(projectPlayerGameState(state, player).economicConditions).toEqual({
         baseRateBps: 450,
+        baseRateChangeBps: 0,
         annualInflationBps: 250,
         creditEnvironment: "normal",
+        economicActivity: "steady",
+        lastMarketReturnsBps: null,
       });
     }
   });
