@@ -54,9 +54,13 @@ export function BusinessEquityPanel({
       <h3>Company investment invitations</h3>
       <p>
         {issuer ?? "A player"} is raising cash for{" "}
-        <strong>Business {invitation.assetId}</strong>. Offer the ownership
-        percentage you want after issuance. Cash is held while your offer
-        stands.
+        <strong>
+          {match.self.ownedAssets?.find(
+            (asset) => asset.id === invitation.assetId,
+          )?.displayName ?? "their company"}
+        </strong>
+        . Offer the ownership percentage you want after issuance. Cash is held
+        while your offer stands.
       </p>
       {invitation.slots.map(({ slot, amountCents }) => {
         const offer = invitation.ownOffers.find((row) => row.slot === slot);

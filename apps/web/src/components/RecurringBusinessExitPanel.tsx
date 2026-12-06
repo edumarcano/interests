@@ -99,7 +99,10 @@ export function RecurringBusinessExitPanel({
           className="property-review"
         >
           <p>
-            Company {review.assetId}. Gross buyer consideration{" "}
+            {match.self.ownedAssets?.find(
+              (asset) => asset.id === review.assetId,
+            )?.displayName ?? "Your company"}
+            . Gross buyer consideration{" "}
             {formatCents(review.grossConsiderationCents)}, including{" "}
             {formatCents(review.companyCashIncludedCents)} company cash once.
           </p>

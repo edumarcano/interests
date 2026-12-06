@@ -39,8 +39,11 @@ export function PropertyPanel({
   match,
   isPaused,
   onSendCommand,
+  pinnedConsent = false,
 }: {
   match: MatchPlayerView;
+  /** True when an open property deal is pinned above the tabs instead. */
+  pinnedConsent?: boolean;
   isPaused: boolean;
   onSendCommand: (command: PlayerCommand) => Promise<CommandAckResult>;
 }) {
@@ -83,16 +86,20 @@ export function PropertyPanel({
         costs and asset debt before owner distributions. The bank has no
         personal guarantee.
       </p>
-      <PropertyAcquisitionPanel
-        match={match}
-        isPaused={isPaused}
-        onSendCommand={onSendCommand}
-      />
-      <JointPropertyPanel
-        match={match}
-        isPaused={isPaused}
-        onSendCommand={onSendCommand}
-      />
+      {!pinnedConsent && (
+        <>
+          <PropertyAcquisitionPanel
+            match={match}
+            isPaused={isPaused}
+            onSendCommand={onSendCommand}
+          />
+          <JointPropertyPanel
+            match={match}
+            isPaused={isPaused}
+            onSendCommand={onSendCommand}
+          />
+        </>
+      )}
       {error && <p role="alert">{error}</p>}
       {review && (
         <section
@@ -127,7 +134,9 @@ export function PropertyPanel({
           );
           return (
             <article key={position.assetId} className="property-card">
-              <h4>Owned property {position.assetId}</h4>
+              <h4>
+                Owned property: {position.displayName ?? position.assetId}
+              </h4>
               <p>
                 Ownership {formatOwnershipPpm(property?.ownershipPpm ?? 0)};
                 value {formatCents(property?.marketValueCents ?? 0)}; occupancy{" "}

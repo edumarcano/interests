@@ -1,7 +1,6 @@
 import type {
   CommandAckResult,
   ConsentTransactionCommand,
-  JointPropertyCommand,
   JointPropertyTerms,
   MatchPlayerView,
   PlayerCommand,
@@ -14,6 +13,7 @@ import {
   formatCommandError,
   formatOwnershipPpm,
 } from "../format";
+import { ConsentActionBar, canOfferDealFinale } from "./ConsentActionBar";
 
 const choices: readonly { label: string; terms: JointPropertyTerms }[] = [
   { label: "sale", terms: { kind: "sale" } },
@@ -48,11 +48,14 @@ export function JointPropertyPanel({
         property.ownershipPpm > 0 && property.ownershipPpm < 1_000_000,
     ) ?? [];
   if (!tx && (!active || busy || !shared.length)) return null;
+  const propertyName = (assetId: string) =>
+    shared.find((property) => property.id === assetId)?.displayName ??
+    match.self.propertyManagement?.find((item) => item.assetId === assetId)
+      ?.displayName ??
+    `Property ${assetId}`;
   const name = (id: string) =>
     match.players.find((player) => player.playerId === id)?.nickname ?? "Owner";
-  async function send(
-    command: JointPropertyCommand | ConsentTransactionCommand,
-  ) {
+  async function send(command: PlayerCommand) {
     setPending(true);
     setError(null);
     try {
@@ -81,7 +84,7 @@ export function JointPropertyPanel({
         <>
           {shared.map((property) => (
             <div key={property.id}>
-              <h4>Property {property.id}</h4>
+              <h4>{property.displayName ?? `Property ${property.id}`}</h4>
               <p>
                 Every current owner must confirm the same quote. You are the
                 explicit cash payer for any renovation or refinance; partners
@@ -112,9 +115,9 @@ export function JointPropertyPanel({
       ) : (
         <>
           <p>
-            Property {tx.assetId}. Terms revision {tx.termsRevision}. Opening a
-            proposal spends no money; closing or cancelling ends the initiator’s
-            spotlight.
+            {propertyName(tx.assetId)}. Terms revision {tx.termsRevision}.
+            Opening a proposal spends no money; closing or cancelling ends the
+            initiator’s spotlight.
           </p>
           {tx.quote.kind === "sale" ? (
             <>
@@ -176,53 +179,40 @@ export function JointPropertyPanel({
               </li>
             ))}
           </ul>
-          <div className="property-buttons">
-            <button
-              className="btn-secondary"
-              type="button"
-              disabled={blocked}
-              onClick={() =>
-                send(
-                  bound(
-                    tx.confirmedPlayerIds.includes(self)
-                      ? "WITHDRAW_TRANSACTION"
-                      : "CONFIRM_TRANSACTION",
-                  ),
-                )
-              }
-            >
-              {tx.confirmedPlayerIds.includes(self)
-                ? tx.initiatorPlayerId === self
-                  ? "Withdraw confirmation"
-                  : "Withdraw property confirmation"
-                : "Confirm exact property terms"}
-            </button>
-            {tx.initiatorPlayerId === self && (
-              <>
-                <button
-                  className="btn-secondary"
-                  type="button"
-                  disabled={
-                    blocked ||
-                    !tx.participantIds.every((id) =>
-                      tx.confirmedPlayerIds.includes(id),
-                    )
-                  }
-                  onClick={() => send(bound("CLOSE_TRANSACTION"))}
-                >
-                  Close shared property agreement
-                </button>
-                <button
-                  className="btn-secondary"
-                  type="button"
-                  disabled={blocked}
-                  onClick={() => send(bound("CANCEL_TRANSACTION"))}
-                >
-                  Cancel shared property agreement
-                </button>
-              </>
+          <ConsentActionBar
+            confirmed={tx.confirmedPlayerIds.includes(self)}
+            isInitiator={tx.initiatorPlayerId === self}
+            disabled={blocked}
+            canClose={tx.participantIds.every((id) =>
+              tx.confirmedPlayerIds.includes(id),
             )}
-          </div>
+            labels={{
+              confirm: "Confirm exact property terms",
+              withdraw:
+                tx.initiatorPlayerId === self
+                  ? "Withdraw confirmation"
+                  : "Withdraw property confirmation",
+              close: "Close shared property agreement",
+              cancel: "Cancel shared property agreement",
+            }}
+            onConfirm={() => send(bound("CONFIRM_TRANSACTION"))}
+            onWithdraw={() => send(bound("WITHDRAW_TRANSACTION"))}
+            onClose={() => send(bound("CLOSE_TRANSACTION"))}
+            onCancel={() => send(bound("CANCEL_TRANSACTION"))}
+            onCloseAsFinale={
+              canOfferDealFinale(match.self, ["deal-maker"])
+                ? () =>
+                    send({
+                      type: "PURSUE_FINALE",
+                      action: {
+                        type: "CLOSE_TRANSACTION",
+                        transactionId: tx.id,
+                        expectedTermsRevision: tx.termsRevision,
+                      },
+                    })
+                : undefined
+            }
+          />
           {tx.initiatorPlayerId === self && (
             <details>
               <summary>Revise proposal and clear confirmations</summary>

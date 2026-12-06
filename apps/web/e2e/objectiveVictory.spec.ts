@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import type { MatchPlayerView } from "@interests/shared";
 import { expect, type Page, test } from "@playwright/test";
 import { startTestServer } from "./support/serverHarness";
+import { openTab } from "./support/tabs";
 
 test("four ordinary browser clients produce one explicit Executive Owner winner and recover it after restart", async ({
   browser,
@@ -41,6 +42,7 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
   }
 
   async function buyFund(page: Page, fund: string, dollars: string) {
+    await openTab(page, "portfolio");
     await page.getByLabel(`${fund} amount`, { exact: true }).fill(dollars);
     await page
       .getByRole("button", { name: "Preview market trades", exact: true })
@@ -94,6 +96,7 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
 
     let beforeFinale: MatchPlayerView | undefined;
     for (let quarter = 1; quarter <= FINALE_QUARTER; quarter++) {
+      await openTab(host, "turn");
       await expect(host.getByTestId("quarter-heading")).toHaveText(
         `Quarter ${quarter}`,
       );
@@ -109,6 +112,15 @@ test("four ordinary browser clients produce one explicit Executive Owner winner 
         );
         if (index < 0) throw new Error("Expected a synchronized active seat");
         const page = pages[index]!;
+        // Career, market and finale controls live in Portfolio & Actions.
+        if (
+          index === 0 &&
+          (MAJOR_QUARTERS.includes(quarter) ||
+            quarter === EXECUTIVE_QUARTER ||
+            FUND_BUYS[quarter] ||
+            quarter === FINALE_QUARTER)
+        )
+          await openTab(page, "portfolio");
         if (index === 0 && MAJOR_QUARTERS.includes(quarter)) {
           await page
             .getByRole("button", {

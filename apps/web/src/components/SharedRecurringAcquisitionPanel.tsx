@@ -19,6 +19,7 @@ import {
   parsePercentToPpm,
   ppmToPercentInput,
 } from "../format";
+import { ConsentActionBar, canOfferDealFinale } from "./ConsentActionBar";
 
 interface Props {
   match: MatchPlayerView;
@@ -242,16 +243,24 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
       | "CANCEL_TRANSACTION"
       | "CONFIRM_TRANSACTION"
       | "WITHDRAW_TRANSACTION",
+    asFinale = false,
   ) {
     if (!tx) return;
     setPending(true);
     setError("");
     try {
-      const result = await onSendCommand({
-        type: command,
+      const bound = {
         transactionId: tx.id,
         expectedTermsRevision: tx.termsRevision,
-      });
+      };
+      const result = await onSendCommand(
+        asFinale
+          ? {
+              type: "PURSUE_FINALE",
+              action: { type: "CLOSE_TRANSACTION", ...bound },
+            }
+          : { type: command, ...bound },
+      );
       if (!result.ok) setError(formatCommandError(result.error));
     } catch {
       setError("The purchase response could not be sent. Try again.");
@@ -315,38 +324,30 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
           confirm.
         </p>
       )}
-      <button
-        type="button"
-        className="btn-primary"
-        disabled={
-          isPaused ||
-          pending ||
-          (!isConfirmed && match.self.availableCashCents < ownContribution)
+      <ConsentActionBar
+        confirmed={isConfirmed}
+        isInitiator={isLead}
+        disabled={isPaused || pending}
+        canConfirm={match.self.availableCashCents >= ownContribution}
+        canClose={tx.confirmedPlayerIds.length === 2}
+        labels={{
+          confirm: "Confirm shared purchase",
+          withdraw: "Withdraw confirmation",
+          close: "Close shared purchase",
+          cancel: "Cancel shared purchase",
+        }}
+        onConfirm={() => respond("CONFIRM_TRANSACTION")}
+        onWithdraw={() => respond("WITHDRAW_TRANSACTION")}
+        onClose={() => respond("CLOSE_TRANSACTION")}
+        onCancel={() => respond("CANCEL_TRANSACTION")}
+        onCloseAsFinale={
+          canOfferDealFinale(match.self, [match.self.selectedObjectiveId ?? ""])
+            ? () => respond("CLOSE_TRANSACTION", true)
+            : undefined
         }
-        onClick={() =>
-          respond(isConfirmed ? "WITHDRAW_TRANSACTION" : "CONFIRM_TRANSACTION")
-        }
-      >
-        {isConfirmed ? "Withdraw confirmation" : "Confirm shared purchase"}
-      </button>
+      />
       {isLead && (
         <>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={isPaused || pending || tx.confirmedPlayerIds.length !== 2}
-            onClick={() => respond("CLOSE_TRANSACTION")}
-          >
-            Close shared purchase
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={isPaused || pending}
-            onClick={() => respond("CANCEL_TRANSACTION")}
-          >
-            Cancel shared purchase
-          </button>
           <SharedRecurringAcquisitionDraft
             key={tx.termsRevision}
             {...props}

@@ -3,6 +3,7 @@ import {
   startTestServer,
   type TestServerHarness,
 } from "./support/serverHarness.js";
+import { openTab } from "./support/tabs.js";
 
 test.describe("Standard V1 four-client quarter", () => {
   let server: TestServerHarness;
@@ -120,6 +121,7 @@ test.describe("Standard V1 four-client quarter", () => {
         if (!active) throw new Error("Missing spotlight");
         if (step === 0) {
           buyer = active;
+          await openTab(active, "portfolio");
           await active
             .getByLabel("Growth Fund amount", { exact: true })
             .fill("100");
@@ -162,6 +164,7 @@ test.describe("Standard V1 four-client quarter", () => {
         }
       }
 
+      await openTab(host, "turn");
       await expect(host.getByTestId("round-start-view")).toBeVisible();
       const settled = await read(host);
       expect(settled.quarter).toBe(2);

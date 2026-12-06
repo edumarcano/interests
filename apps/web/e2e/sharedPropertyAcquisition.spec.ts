@@ -1,6 +1,7 @@
 import type { MatchPlayerView } from "@interests/shared";
 import { expect, type Page, test } from "@playwright/test";
 import { startTestServer } from "./support/serverHarness";
+import { openTab } from "./support/tabs";
 
 test("ordinary four-client co-purchase funds a bank mortgage and reaches unanimous joint property sale", async ({
   browser,
@@ -78,6 +79,7 @@ test("ordinary four-client co-purchase funds a bank mortgage and reaches unanimo
     const leadName = leadIndex ? `Buyer ${leadIndex}` : "Purchase Host",
       partnerName = partnerIndex ? `Buyer ${partnerIndex}` : "Purchase Host";
     const panel = lead.getByTestId("property-acquisition-panel");
+    await openTab(lead, "portfolio");
     await panel
       .getByRole("button", { name: "Draft shared purchase", exact: true })
       .click();
@@ -181,6 +183,7 @@ test("ordinary four-client co-purchase funds a bank mortgage and reaches unanimo
     for (let n = 0; n < 9; n++) {
       const current = await Promise.all(pages.map(view));
       if (current[0]!.round?.stage === "round-start") {
+        await openTab(host, "turn");
         await host.getByTestId("begin-round-btn").click();
         continue;
       }
@@ -197,6 +200,7 @@ test("ordinary four-client co-purchase funds a bank mortgage and reaches unanimo
       }
       await pages[index]!.getByTestId("pass-spotlight-btn").click();
     }
+    await openTab(saleLead, "portfolio");
     await saleLead
       .getByRole("button", { name: "Propose joint sale", exact: true })
       .click();

@@ -1,6 +1,7 @@
 import type { MatchPlayerView } from "@interests/shared";
 import { expect, type Page, test } from "@playwright/test";
 import { startTestServer } from "./support/serverHarness";
+import { openTab } from "./support/tabs";
 
 test("ordinary four-client mortgage review, cancellation, funded close and narrow layout", async ({
   browser,
@@ -44,6 +45,7 @@ test("ordinary four-client mortgage review, cancellation, funded close and narro
     }
     let buyer: Page | undefined;
     for (let quarter = 0; quarter < 8 && !buyer; quarter++) {
+      await openTab(host, "turn");
       await expect(host.getByTestId("begin-round-btn")).toBeEnabled();
       await host.getByTestId("begin-round-btn").click();
       for (let turn = 0; turn < 4; turn++) {
@@ -54,6 +56,7 @@ test("ordinary four-client mortgage review, cancellation, funded close and narro
         );
         const page = pages[activeIndex]!;
         const state = views[activeIndex]!;
+        await openTab(page, "portfolio");
         await expect(page.getByTestId("property-panel")).toBeVisible();
         const overflow = await page.evaluate(
           () =>

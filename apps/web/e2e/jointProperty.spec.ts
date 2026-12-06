@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import type { MatchPlayerView } from "@interests/shared";
 import { expect, type Page, test } from "@playwright/test";
 import { startTestServer } from "./support/serverHarness";
+import { openTab } from "./support/tabs";
 
 const req = createRequire(import.meta.url);
 
@@ -52,16 +54,19 @@ test("synthetic shared property requires both owners and survives restart before
       process.execPath,
       [
         req.resolve("tsx/cli"),
-        new URL(
-          "../../server/test/support/seedBrowserJointProperty.ts",
-          import.meta.url,
-        ).pathname,
+        fileURLToPath(
+          new URL(
+            "../../server/test/support/seedBrowserJointProperty.ts",
+            import.meta.url,
+          ),
+        ),
         server.dbPath,
         before[0]!.matchId,
       ],
       { cwd: process.cwd() },
     );
     await host.getByTestId("begin-round-btn").click();
+    await openTab(host, "portfolio");
     await host
       .getByRole("button", { name: "Propose joint sale", exact: true })
       .click();
