@@ -287,12 +287,26 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
       expect(pageCharlieContent).not.toContain("Bob's Objective");
       expect(pageCharlieContent).not.toContain("Dana's Objective");
 
-      // Assert that other players' concrete selected objective IDs do not appear in Charlie's DOM/view
+      // Assert that other players' concrete selected objective IDs do not appear in Charlie's
+      // private objective DOM or authoritative HTTP match view (avoiding English prose false positives
+      // such as "independent seller" inside recurring opportunity summaries).
+      const charlieSelfObjText =
+        (await pageCharlieNew
+          .getByTestId("self-selected-objective")
+          .textContent()) ?? "";
+      const charlieMatchPayload = await pageCharlieNew.evaluate(
+        async (code) => {
+          const res = await fetch(`/api/rooms/${code}/match`);
+          return await res.text();
+        },
+        roomCode,
+      );
       for (const [otherNick, otherObjId] of Object.entries(
         selectedObjectiveByNickname,
       )) {
         if (otherNick !== "Charlie") {
-          expect(pageCharlieContent).not.toContain(otherObjId);
+          expect(charlieSelfObjText).not.toContain(otherObjId);
+          expect(charlieMatchPayload).not.toContain(JSON.stringify(otherObjId));
         }
       }
 

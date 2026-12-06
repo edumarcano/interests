@@ -421,13 +421,13 @@ describe("MatchService and Realtime Pipeline", () => {
     expect(p2MatchRes.statusCode).toBe(200);
     const p2View = JSON.parse(p2MatchRes.body).match as MatchPlayerView;
 
-    // Verify objective privacy: host view does NOT contain P2 offered objectives
+    // Verify objective privacy: host view does NOT contain P2 offered objective IDs
     const hostViewJson = JSON.stringify(startBody.match);
     const p2Offer0 = p2View.self.offeredObjectiveIds[0];
     const p2Offer1 = p2View.self.offeredObjectiveIds[1];
     if (!p2Offer0 || !p2Offer1) throw new Error("Missing p2 offers");
-    expect(hostViewJson).not.toContain(p2Offer0);
-    expect(hostViewJson).not.toContain(p2Offer1);
+    expect(hostViewJson).not.toContain(JSON.stringify(p2Offer0));
+    expect(hostViewJson).not.toContain(JSON.stringify(p2Offer1));
 
     // HTTP match view endpoint check
     const getMatchRes = await server.fastify.inject({
