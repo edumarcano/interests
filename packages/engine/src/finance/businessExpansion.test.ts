@@ -75,15 +75,28 @@ describe("company-funded expansion", () => {
     expect(expandedQ2.finance.cashByPlayer).toEqual(
       baselineQ2.finance.cashByPlayer,
     );
-    expect(expandedQ2.finance.assetsById[asset.id]).toMatchObject({
-      cashCents:
-        (baselineQ2.finance.assetsById[asset.id] as typeof asset).cashCents -
-        investmentCents,
-      annualOperatingProfitCents:
-        (baselineQ2.finance.assetsById[asset.id] as typeof asset)
-          .annualOperatingProfitCents + 100_000,
-      operatingModel: { annualProfitAdjustmentCents: 100_000 },
-    });
+    const baselineCompany = baselineQ2.finance.assetsById[
+      asset.id
+    ] as typeof asset;
+    const expandedCompany = expandedQ2.finance.assetsById[
+      asset.id
+    ] as typeof asset;
+    // $4,000 at the 5:1 ratio is $800/year, earned through revenue and so scaled by the quarter move.
+    const gain = investmentCents / 5;
+    const profitGain =
+      expandedCompany.annualOperatingProfitCents -
+      baselineCompany.annualOperatingProfitCents;
+    expect(profitGain).toBeGreaterThan(gain * 0.9);
+    expect(profitGain).toBeLessThan(gain * 1.1);
+    expect(expandedCompany.annualRevenueCents).toBeGreaterThan(
+      baselineCompany.annualRevenueCents,
+    );
+    expect(expandedCompany.cashCents).toBe(
+      baselineCompany.cashCents - investmentCents,
+    );
+    expect(expandedCompany.operatingModel?.annualProfitAdjustmentCents).toBe(
+      baselineCompany.operatingModel?.annualProfitAdjustmentCents,
+    );
     expect(expandedQ2.finance.assetsById[asset.id]).not.toHaveProperty(
       "pendingAnnualProfitIncreaseCents",
     );
@@ -97,10 +110,7 @@ describe("company-funded expansion", () => {
     expect(
       expandedQ2.finance.quarterStartBasis.businessesById[asset.id]!
         .annualOperatingProfitCents,
-    ).toBe(
-      (baselineQ2.finance.assetsById[asset.id] as typeof asset)
-        .annualOperatingProfitCents + 100_000,
-    );
+    ).toBe(expandedCompany.annualOperatingProfitCents);
     const q3 = nextQuarter(
       command(expandedQ2, players[0]!, { type: "BEGIN_ROUND" }).state,
     );
@@ -108,12 +118,7 @@ describe("company-funded expansion", () => {
       q3.progress.byPlayer[actor]!.quarters[1]!.companyOperatingProfitById[
         asset.id
       ],
-    ).toBe(
-      Math.round(
-        (baselineQ2.finance.assetsById[asset.id] as typeof asset)
-          .annualOperatingProfitCents / 4,
-      ) + 25_000,
-    );
+    ).toBe(Math.round(expandedCompany.annualOperatingProfitCents / 4));
   });
 
   it("rejects invalid or unfunded expansion without spending cash or advancing", () => {
@@ -124,11 +129,22 @@ describe("company-funded expansion", () => {
         investmentCents: 400_000,
         code: "UNKNOWN_ASSET",
       },
-      { assetId: asset.id, investmentCents: 3, code: "INVALID_EXPANSION" },
+      { assetId: asset.id, investmentCents: 2, code: "INVALID_EXPANSION" },
+      {
+        assetId: asset.id,
+        investmentCents:
+          Math.max(1_000_000, Math.floor(asset.enterpriseValueCents / 4)) + 1,
+        code: "EXPANSION_CAP_EXCEEDED",
+      },
+      {
+        assetId: asset.id,
+        investmentCents: asset.cashCents + 1,
+        code: "INSUFFICIENT_FUNDS",
+      },
       {
         assetId: asset.id,
         investmentCents: 40_000_000,
-        code: "INSUFFICIENT_FUNDS",
+        code: "EXPANSION_CAP_EXCEEDED",
       },
     ]) {
       const { code, ...terms } = input;
@@ -192,7 +208,7 @@ describe("company-funded expansion", () => {
     );
     expect(expanded.state.finance.assetsById[asset.id]).toMatchObject({
       cashCents: 0,
-      pendingAnnualProfitIncreaseCents: investmentCents / 4,
+      pendingAnnualProfitIncreaseCents: investmentCents / 5,
       annualOperatingProfitCents: asset.annualOperatingProfitCents,
     });
   });
@@ -220,7 +236,7 @@ describe("company-funded expansion", () => {
     const company = exhausted.finance.assetsById[asset.id];
     if (company?.kind !== "business")
       throw new Error("Expected opening company");
-    const investment = Math.ceil((company.cashCents + 400_000) / 4) * 4;
+    const investment = company.cashCents + 400_000;
     const result = applyPlayerCommand(exhausted, actor, {
       type: "EXPAND_BUSINESS",
       assetId: asset.id,

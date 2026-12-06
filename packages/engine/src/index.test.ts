@@ -7,7 +7,7 @@ describe("workspace foundation", () => {
     expect(ENGINE_VERSION).toBe("0.0.20");
     expect(WORKSPACE_COMPATIBILITY).toEqual({
       engine: "0.0.20",
-      rules: "0.0.13",
+      rules: "0.0.14",
       shared: "0.0.21",
       rulesShared: "0.0.21",
     });

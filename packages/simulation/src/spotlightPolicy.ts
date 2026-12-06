@@ -24,6 +24,7 @@ export interface SpotlightPolicyOptions {
 const TRADE_UNIT_CENTS = 400;
 const ORDINARY_TRADE_MINIMUM_CENTS = 40_000;
 const FULL_OWNERSHIP_PPM = 1_000_000;
+const MINIMUM_EXPANSION_CENTS = 100_000;
 
 type Focus = SetFocusCommandPayload["focus"];
 
@@ -111,12 +112,18 @@ function finaleCommand(
     case "founder":
       return founderFinale(view, quotes);
     case "property-magnate":
-      return acquisitionFinale(
-        view,
-        quotes,
-        "property",
-        OBJECTIVE_TARGETS["property-magnate"].finaleAcquisitionCents,
-        "bank",
+      return (
+        acquisitionFinale(
+          view,
+          quotes,
+          "property",
+          OBJECTIVE_TARGETS["property-magnate"].finaleAcquisitionCents,
+          "bank",
+        ) ??
+        propertyPurchaseFinale(
+          view,
+          OBJECTIVE_TARGETS["property-magnate"].finaleAcquisitionCents,
+        )
       );
     case "capital-allocator":
       return (
@@ -135,6 +142,7 @@ function finaleCommand(
         marketFinale(
           view,
           OBJECTIVE_TARGETS["wealth-architect"].finaleDeploymentCents,
+          OBJECTIVE_TARGETS["wealth-architect"].liquidCapitalCents,
         ) ??
         equityAcquisitionFinale(
           view,
@@ -145,16 +153,17 @@ function finaleCommand(
     case "deal-maker":
       return (
         dealMakerSaleFinale(view) ??
-        marketFinale(
-          view,
-          OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents,
-        ) ??
+        propertySaleFinale(view) ??
         acquisitionFinale(
           view,
           quotes,
           null,
           OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents,
           "cash",
+        ) ??
+        propertyPurchaseFinale(
+          view,
+          OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents,
         )
       );
     default:
@@ -260,6 +269,58 @@ function founderFinale(
   );
 }
 
+function propertyPurchaseFinale(
+  view: PurePlayerProjection,
+  minimumPriceCents: number,
+): WirePlayerCommand | null {
+  if (!canSpend(view)) return null;
+  for (const offer of (view.self.propertyOffers ?? [])
+    .slice()
+    .sort((left, right) => left.askingPriceCents - right.askingPriceCents)) {
+    if (offer.askingPriceCents < minimumPriceCents) continue;
+    const quote = offer.quotes
+      .filter(
+        (item) =>
+          item.canClose &&
+          item.cashRequiredCents <= view.self.availableCashCents,
+      )
+      .sort((left, right) => right.principalCents - left.principalCents)[0];
+    if (!quote) continue;
+    return {
+      type: "PURSUE_FINALE",
+      action: {
+        type: "BUY_PROPERTY",
+        catalogueId: offer.catalogueId,
+        principalCents: quote.principalCents,
+        rateKind: quote.rateKind,
+      },
+    };
+  }
+  return null;
+}
+
+function propertySaleFinale(
+  view: PurePlayerProjection,
+): WirePlayerCommand | null {
+  const minimum = OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents;
+  for (const item of view.self.propertyManagement ?? []) {
+    if (!item.canSell) continue;
+    const property = view.self.financialDetails.properties.find(
+      (row) => row.id === item.assetId,
+    );
+    if (
+      property &&
+      property.ownershipPpm === FULL_OWNERSHIP_PPM &&
+      property.marketValueCents >= minimum
+    )
+      return {
+        type: "PURSUE_FINALE",
+        action: { type: "SELL_PROPERTY", assetId: item.assetId },
+      };
+  }
+  return null;
+}
+
 function dealMakerSaleFinale(
   view: PurePlayerProjection,
 ): WirePlayerCommand | null {
@@ -279,7 +340,11 @@ function dealMakerSaleFinale(
 function marketFinale(
   view: PurePlayerProjection,
   amountCents: number,
+  retainedCashCents = 0,
 ): WirePlayerCommand | null {
+  // The finale keeps its own eligibility, so cash retained for liquidity checks stays unspent.
+  if (view.self.availableCashCents - amountCents * 1.01 < retainedCashCents)
+    return null;
   const trade = marketTrade(view, amountCents, true, "income-defensive-fund");
   if (!trade) return null;
   return { type: "PURSUE_FINALE", action: trade };
@@ -395,13 +460,18 @@ function cardCommand(
   }
   if (
     card.action === "npc-financing" &&
-    objective === "financier" &&
+    (objective === "financier" ||
+      (objective === "independent" && view.currentQuarter >= 6)) &&
     card.marketLoanQuote?.canFund &&
     canSpend(view)
   ) {
     return { type: "FUND_RECURRING_LOAN", opportunityId: card.id };
   }
-  if (card.action === "npc-business-exit" && objective === "deal-maker") {
+  if (
+    card.action === "npc-business-exit" &&
+    objective === "deal-maker" &&
+    view.currentQuarter >= 8
+  ) {
     return saleCommand(view, false, 1);
   }
   if (card.action === "career") return careerCommand(view, objective);
@@ -425,6 +495,10 @@ function progressCommand(
     if (career) return career;
   }
   if (!canSpend(view)) return null;
+  if (objective === "wealth-architect") {
+    const seed = materialMarketPosition(view);
+    if (seed) return seed;
+  }
   if (
     objective === "founder" ||
     objective === "executive-owner" ||
@@ -433,7 +507,16 @@ function progressCommand(
     const expansion = expansionCommand(view, null);
     if (expansion) return expansion;
   }
-  if (objective === "property-magnate" || objective === "independent") {
+  if (objective === "deal-maker") {
+    const sale = propertyDisposal(view);
+    if (sale) return sale;
+  }
+  if (
+    objective === "property-magnate" ||
+    objective === "independent" ||
+    objective === "deal-maker" ||
+    objective === "wealth-architect"
+  ) {
     const property =
       renovateCommand(view) ?? cataloguePurchase(view, objective);
     if (property) return property;
@@ -442,12 +525,48 @@ function progressCommand(
     objective === "capital-allocator" ||
     objective === "wealth-architect" ||
     objective === "independent" ||
-    objective === "deal-maker" ||
     objective === "executive-owner"
   ) {
-    return marketTrade(view, Math.floor(spendable(view) / 2), false, null);
+    const reserve = liquidityReserve(objective);
+    return marketTrade(
+      view,
+      Math.floor((spendable(view) - reserve) / 2),
+      false,
+      null,
+      reserve,
+    );
   }
   return null;
+}
+
+/** Wealth Architect needs a material public-market position as one of its three categories. */
+function materialMarketPosition(
+  view: PurePlayerProjection,
+): WirePlayerCommand | null {
+  const materialCents = 5_500_000;
+  const held = view.self.financialDetails.publicMarkets.reduce(
+    (sum, market) => sum + market.valueCents,
+    0,
+  );
+  if (held >= materialCents) return null;
+  const reserve = liquidityReserve("wealth-architect");
+  if (spendable(view) - reserve < materialCents * 1.01) return null;
+  return marketTrade(
+    view,
+    materialCents - held,
+    false,
+    "broad-market-fund",
+    reserve,
+  );
+}
+
+/** Cash a seat keeps unspent so its own liquidity check survives ordinary investing. */
+function liquidityReserve(objective: ObjectiveId): number {
+  if (objective === "wealth-architect")
+    return OBJECTIVE_TARGETS["wealth-architect"].liquidCapitalCents;
+  if (objective === "executive-owner")
+    return OBJECTIVE_TARGETS["executive-owner"].liquidityCents;
+  return 0;
 }
 
 function wantsPurchase(
@@ -481,6 +600,7 @@ function preferRoute(
   objective: ObjectiveId,
   action: RecurringOpportunityView["action"],
 ): "bank" | "cash" {
+  if (objective === "wealth-architect") return "cash";
   if (objective === "founder" || objective === "property-magnate")
     return "bank";
   if (action === "npc-property-purchase") return "bank";
@@ -549,18 +669,23 @@ function expansionCommand(
   minimumCents: number | null,
 ): Extract<WirePlayerCommand, { type: "EXPAND_BUSINESS" }> | null {
   if (minimumCents === null && !canSpend(view)) return null;
-  const ratio = OPERATING_RULES.businessGrowthCostPerAnnualProfitUnit;
   const asset = view.self.ownedAssets
-    .filter((item) => item.ownershipPpm === FULL_OWNERSHIP_PPM)
-    .sort((left, right) => right.companyCashCents - left.companyCashCents)[0];
+    ?.filter((item) => item.ownershipPpm === FULL_OWNERSHIP_PPM)
+    .sort(
+      (left, right) => right.enterpriseValueCents - left.enterpriseValueCents,
+    )[0];
   if (!asset) return null;
-  const cash = asset.companyCashCents;
+  const cap = Math.max(
+    OPERATING_RULES.businessExpansionCapFloorCents,
+    Math.floor(
+      (asset.enterpriseValueCents * OPERATING_RULES.businessExpansionCapBps) /
+        10_000,
+    ),
+  );
+  const cash = asset.companyCashCents ?? 0;
   const available = view.self.availableCashCents;
-  const investment =
-    minimumCents === null
-      ? cash - (cash % ratio)
-      : roundUp(minimumCents, ratio);
-  if (investment <= 0) return null;
+  const investment = minimumCents === null ? Math.min(cash, cap) : minimumCents;
+  if (investment < MINIMUM_EXPANSION_CENTS || investment > cap) return null;
   if (investment <= cash) {
     return {
       type: "EXPAND_BUSINESS",
@@ -577,10 +702,26 @@ function expansionCommand(
     ownerContributionCents: contribution,
   };
 }
-
-function roundUp(amount: number, ratio: number): number {
-  if (amount % ratio === 0) return amount;
-  return amount + (ratio - (amount % ratio));
+/** Seasoned smaller holdings are sold at the quarterly cadence; finale-size sales stay reserved. */
+function propertyDisposal(
+  view: PurePlayerProjection,
+): WirePlayerCommand | null {
+  if (view.currentQuarter < 9 || view.currentQuarter % 3 !== 0) return null;
+  const minimum = OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents;
+  for (const item of view.self.propertyManagement ?? []) {
+    const property = view.self.financialDetails.properties.find(
+      (row) => row.id === item.assetId,
+    );
+    if (
+      item.canSell &&
+      property &&
+      property.ownershipPpm === FULL_OWNERSHIP_PPM &&
+      property.marketValueCents < minimum &&
+      item.netSaleProceedsCents > 0
+    )
+      return { type: "SELL_PROPERTY", assetId: item.assetId };
+  }
+  return null;
 }
 
 function renovateCommand(view: PurePlayerProjection): WirePlayerCommand | null {
@@ -599,10 +740,34 @@ function cataloguePurchase(
   const owned = view.self.financialDetails.properties.length;
   const limit = objective === "property-magnate" ? 4 : 2;
   if (owned >= limit) return null;
-  const offers = view.self.propertyOffers
+  const reserved =
+    objective === "property-magnate"
+      ? OBJECTIVE_TARGETS["property-magnate"].finaleAcquisitionCents
+      : objective === "deal-maker"
+        ? OBJECTIVE_TARGETS["deal-maker"].finaleConsiderationCents
+        : Number.MAX_SAFE_INTEGER;
+  const offers = (view.self.propertyOffers ?? [])
+    .filter((offer) => offer.askingPriceCents < reserved)
     .slice()
     .sort((left, right) => left.askingPriceCents - right.askingPriceCents);
   for (const offer of offers) {
+    if (objective === "wealth-architect") {
+      const lowLeverage = offer.quotes
+        .filter(
+          (quote) =>
+            quote.canClose &&
+            quote.cashRequiredCents <=
+              view.self.availableCashCents - liquidityReserve(objective),
+        )
+        .sort((left, right) => left.principalCents - right.principalCents)[0];
+      if (!lowLeverage) continue;
+      return {
+        type: "BUY_PROPERTY",
+        catalogueId: offer.catalogueId,
+        principalCents: lowLeverage.principalCents,
+        rateKind: lowLeverage.rateKind,
+      };
+    }
     const fixed = offer.quotes.find(
       (quote) =>
         quote.canClose &&
@@ -635,25 +800,11 @@ function wantsCareer(
   if (card?.action === "career") return true;
   const compensation =
     view.self.financialDetails.annualLaborCompensationCents ?? 0;
-  if (objective === "executive-owner") {
-    return (
-      executiveOffer(view) !== null ||
-      (view.currentQuarter % 2 === 1 && compensation < 40_000_000)
-    );
-  }
-  if (
-    objective === "financier" ||
-    objective === "wealth-architect" ||
-    objective === "independent" ||
-    objective === "capital-allocator" ||
-    objective === "deal-maker" ||
-    objective === "founder"
-  ) {
-    return view.currentQuarter % 2 === 1 && compensation < 24_000_000;
-  }
-  return false;
+  if (objective === "executive-owner" && !isExecutive(view))
+    return executiveOffer(view) !== null || compensation < 30_000_000;
+  if (objective === "independent" && compensation >= 24_000_000) return false;
+  return compensation < 30_000_000;
 }
-
 function careerCommand(
   view: PurePlayerProjection,
   objective: ObjectiveId,
@@ -667,7 +818,7 @@ function careerCommand(
       return { type: "ACCEPT_CAREER_OFFER", offerId: reenter.id };
     }
   }
-  if (objective === "executive-owner") {
+  if (objective === "executive-owner" && !isExecutive(view)) {
     const executive = executiveOffer(view);
     if (executive) {
       return { type: "ACCEPT_CAREER_OFFER", offerId: executive.id };
@@ -694,6 +845,11 @@ function careerCommand(
   );
   if (!steady) return null;
   return { type: "ACCEPT_CAREER_OFFER", offerId: steady.id };
+}
+
+function isExecutive(view: PurePlayerProjection): boolean {
+  const labor = view.self.financialDetails.labor;
+  return labor.kind === "employment" && labor.role === "executive";
 }
 
 function executiveOffer(view: PurePlayerProjection): CareerOfferView | null {
@@ -740,13 +896,14 @@ function marketTrade(
   desiredCents: number,
   exact: boolean,
   instrumentId: string | null,
+  reserveCents = 0,
 ): Extract<WirePlayerCommand, { type: "TRADE_PUBLIC_MARKETS" }> | null {
   const markets = view.self.financialDetails.publicMarkets;
   const sample = markets[0];
   if (!sample) return null;
   const cash = exact
     ? view.self.availableCashCents
-    : Math.max(0, spendable(view));
+    : Math.max(0, spendable(view) - reserveCents);
   const buyCents = sizeBuy(cash, sample.tradeFeeBps, desiredCents, exact);
   if (buyCents === null) return null;
   const instrument =

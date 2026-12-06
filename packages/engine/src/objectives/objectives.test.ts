@@ -113,7 +113,7 @@ function fixture() {
         ids.map((id) => [
           id,
           {
-            quarterlyIncomeCents: cents(id === actor ? 5_000_000 : 0),
+            quarterlyIncomeCents: cents(id === actor ? 6_000_000 : 0),
             quarterlyLivingExpenseCents: cents(id === actor ? 1_000_000 : 0),
           },
         ]),
@@ -147,7 +147,7 @@ function fixture() {
                 ? emptyObservation(quarter)
                 : {
                     ...emptyObservation(quarter),
-                    employmentIncomeCents: cents(5_000_000),
+                    employmentIncomeCents: cents(6_000_000),
                     livingCostOwedCents: cents(1_000_000),
                     companyOperatingProfitById: {
                       [company1]: cents(10_000_000),
@@ -376,7 +376,7 @@ describe("exact objective criteria", () => {
         companies: [
           {
             ...measure().companies[0]!,
-            annualOperatingProfitCents: cents(24_999_999),
+            annualOperatingProfitCents: cents(9_999_999),
           },
         ],
       },
@@ -384,12 +384,12 @@ describe("exact objective criteria", () => {
     ],
     [
       "property-magnate",
-      { annualPropertyNetCashFlowCents: cents(5_999_999) },
+      { annualPropertyNetCashFlowCents: cents(3_999_999) },
       "actual-annual-property-net-cashflow",
     ],
     [
       "independent",
-      { annualInvestmentAfterPersonalDebtServiceCents: cents(5_999_999) },
+      { annualInvestmentAfterPersonalDebtServiceCents: cents(4_999_999) },
       "nonlabor-cashflow-after-personal-debt",
     ],
     [
@@ -399,17 +399,17 @@ describe("exact objective criteria", () => {
     ],
     [
       "financier",
-      { earnedFinancingProfitCents: cents(7_499_999) },
+      { earnedFinancingProfitCents: cents(4_499_999) },
       "earned-received-financing-profit",
     ],
     [
       "deal-maker",
-      { creditedDealGainsCents: cents(24_999_999) },
+      { creditedDealGainsCents: cents(1_999_999) },
       "seasoned-reference-bounded-gains",
     ],
     [
       "executive-owner",
-      { annualEmploymentIncomeCents: cents(17_999_999) },
+      { annualEmploymentIncomeCents: cents(21_999_999) },
       "actual-annual-employment-income",
     ],
     [
@@ -474,7 +474,7 @@ describe("exact objective criteria", () => {
       check(
         {
           ...measured,
-          totalLiabilitiesCents: cents(45_000_001),
+          totalLiabilitiesCents: cents(55_000_001),
           grossAssetValueCents: cents(100_000_000),
         },
         "wealth-architect",
@@ -512,7 +512,7 @@ describe("actual history and current exposure", () => {
     };
     const measured = measurePlayerObjectives(input.state, actor);
     expect(measured.companies[0]!.annualOperatingProfitCents).toBe(10_000_000);
-    expect(measured.annualEmploymentIncomeCents).toBe(5_000_000);
+    expect(measured.annualEmploymentIncomeCents).toBe(6_000_000);
     expect(evaluateObjective(measured, "founder").status).toBe("ineligible");
     expect(evaluateObjective(measured, "executive-owner").status).toBe(
       "ineligible",
@@ -842,7 +842,19 @@ describe("distinct objective exploit protection", () => {
       4_000_000 - 6_000_000 + 23_000_000,
     );
     expect(measured.profitableDisposals).toBe(2);
-    expect(evaluateObjective(measured, "deal-maker").status).toBe("ineligible");
+    const withoutBargain = measurePlayerObjectives(
+      withEvidence(state, {
+        disposalLedger: {
+          throughRevision: state.revision,
+          entries: entries.slice(0, 2),
+        },
+      }),
+      actor,
+    );
+    expect(withoutBargain.creditedDealGainsCents).toBe(4_000_000 - 6_000_000);
+    expect(evaluateObjective(withoutBargain, "deal-maker").status).toBe(
+      "ineligible",
+    );
   });
   it("rejects same-quarter churn, fictional starting exposure, missing reference prices and circular transactions", () => {
     const { state, evidence } = fixture();

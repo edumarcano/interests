@@ -133,6 +133,10 @@ export interface PlayerProgress {
     readonly quarterStartValueCents: Cents;
   }[];
   readonly financingInterestReceivedCents: Cents;
+  /** Quarter of the latest accepted career raise; null before any raise. */
+  readonly lastCareerRaiseQuarter: number | null;
+  /** True once the one-per-match executive ownership company has been granted. */
+  readonly executiveCompanyGranted: boolean;
 }
 export interface ProgressState {
   readonly byPlayer: Readonly<Record<PlayerId, PlayerProgress>>;

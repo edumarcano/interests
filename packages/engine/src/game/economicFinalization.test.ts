@@ -307,8 +307,8 @@ describe("owning economic finalization boundaries", () => {
     )!;
     if (asset.kind !== "business") throw new Error();
     const investment = asset.cashCents + 400_000;
-    // Approved growth uses exact multiples of four; preserve the actual company reserve rather than adjusting it.
-    const roundedInvestment = Math.ceil(investment / 4) * 4,
+    // Growth uses exact HALF_UP rounding at 5:1; preserve the actual company reserve.
+    const roundedInvestment = investment,
       actualContribution = roundedInvestment - asset.cashCents;
     proveHook<BusinessExpansionRealizedFacts>(
       state,
@@ -341,7 +341,7 @@ describe("owning economic finalization boundaries", () => {
         );
         expect(draft.finance.assetsById[asset.id]).toMatchObject({
           cashCents: 0,
-          pendingAnnualProfitIncreaseCents: roundedInvestment / 4,
+          pendingAnnualProfitIncreaseCents: Math.round(roundedInvestment / 5),
         });
         expect(journalEntries.map((entry) => entry.reason)).toEqual([
           "business-owner-expansion-contribution",
