@@ -186,7 +186,7 @@ Every M8 PR is open and unmerged. Merge only with explicit user approval, in ord
 | PR-M8-5 | `feat/m8-balance-and-pacing` ([#51](https://github.com/edumarcano/interests/pull/51)) | Career, expansion, recurring deck and objective rebalance to Q16-Q22 (ARCH-051) | Open, unmerged |
 | PR-M8-6 | `feat/m8-educational-receipts-projections` ([#50](https://github.com/edumarcano/interests/pull/50)) | Exact settlement receipts and privacy-safe macro projections | Open, unmerged |
 | PR-M8-7 | `feat/m8-mobile-player-view-ux` ([#52](https://github.com/edumarcano/interests/pull/52)) | Tabbed mobile Player View, sticky header, Last Quarter Receipt, objective progress bars | Open, unmerged |
-| PR-M8-8 | `test/m8-playtest-readiness-campaign` | Four-viewport player-view E2E, `pnpm play` LAN smoke check, this playtest protocol | Local only, uncommitted; verification below |
+| PR-M8-8 | `test/m8-playtest-readiness-campaign` ([#53](https://github.com/edumarcano/interests/pull/53)) | Four-viewport player-view E2E, `pnpm play` LAN smoke check, this playtest protocol | Open, unmerged; verification below |
 
 ### PR-M8-8 verification
 
