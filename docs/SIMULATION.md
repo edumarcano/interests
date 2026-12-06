@@ -40,7 +40,7 @@ Decisions use that player's `projectPlayerGameState`, player-scoped acquisition 
 | `independent` | Property and market income, then resign or confirm independence |
 | `capital-allocator` | Public-fund rebalancing and diversified acquisitions, trade or equity finale |
 | `financier` | Financing focus, fund affordable NPC loans, standing loan finale |
-| `deal-maker` | Acquisitions, profitable exits, and large fund trades |
+| `deal-maker` | Acquisitions and profitable exits; public-market trades do not qualify |
 | `executive-owner` | Steady, major, and executive-ownership career offers, then the ownership finale |
 | `wealth-architect` | Career, markets, and acquisitions, then a large deployment finale |
 
@@ -94,7 +94,7 @@ Nominal claims are not guaranteed recoverable value. No bad-debt fair-value poli
 
 The financial acceptance tests reconcile personal and company cash against real journal postings, distinguish principal from interest, verify fixed maturity and cure, and repeat each scenario deterministically. Server integration tests verify duplicate commands and recipient-specific HTTP, socket, error and bootstrap payloads across a database restart.
 
-The browser suite has ordinary and explicitly synthetic distress variants of the four-client financed purchase. Both advance through Q4 to Q5, check the $3,000 acquired-business payout and $2,250 accumulated company cash, reload, restart the server, and compare all four private views. The distress variant edits only its stopped temporary test database before Q2; it checks unpaid living costs and matching borrower/lender overdue feedback. The unrelated views exclude those exact claims. A 320px viewport is checked for overflow.
+The Standard V1 browser suite uses ordinary production commands. `fourClientVerticalSlice.spec.ts` drives four contexts (1280, 390, 390 and 320 px wide) through room creation, one market action and a full spotlight pass to Q2. `mobilePlayerView.spec.ts` drives four viewports (320, 390, 768 and 1280 px) through the tabbed player view, inline rules, a real Q1 to Q2 settlement, the Last Quarter Receipt and seat privacy. Other specs cover consent, property, lending, career, objective and restart flows. The retired M6 fixture is not used.
 
 ```powershell
 pnpm build:web
