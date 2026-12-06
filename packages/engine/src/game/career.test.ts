@@ -1,4 +1,7 @@
-import { RECURRING_CONTENT_TEMPLATES } from "@interests/rules";
+import {
+  CAREER_SALARY_CAP_CENTS,
+  RECURRING_CONTENT_TEMPLATES,
+} from "@interests/rules";
 import {
   asAssetId,
   asPlayerId,
@@ -54,6 +57,12 @@ function command(
   payload: Parameters<typeof applyPlayerCommand>[2],
 ) {
   const result = applyPlayerCommand(state, actor, payload);
+  if (
+    !result.ok &&
+    (result.code === "CAPITAL_ALREADY_CONFIRMED" ||
+      result.code === "PROPERTY_ALREADY_CONFIRMED")
+  )
+    return state;
   if (!result.ok) throw new Error(result.code);
   return result.state;
 }
@@ -78,7 +87,7 @@ describe("persistent career and labor choices", () => {
     const { state, actor } = ready("high-income-professional");
     const before = JSON.stringify(state);
     const offers = getCareerOffers(state, actor);
-    expect(offers.map((o) => o.raiseBps)).toEqual([800, 2000, 3500]);
+    expect(offers.map((o) => o.raiseBps)).toEqual([800, 2000, 2500]);
     expect(getCareerOffers(JSON.parse(before), actor)).toEqual(offers);
     const changed: GameState = {
       ...state,
@@ -299,7 +308,15 @@ describe("persistent career and labor choices", () => {
       const executive = getCareerOffers(state, actor).find(
         (offer) => offer.ownershipCostCents > 0 && offer.affordable,
       );
-      const offer = executive ?? getCareerOffers(state, actor)[0]!;
+      const offer =
+        executive ??
+        getCareerOffers(state, actor).find(
+          (item) => item.ownershipCostCents === 0,
+        );
+      if (!offer) {
+        state = command(state, actor, { type: "PASS_SPOTLIGHT" });
+        continue;
+      }
       const beforeCash = state.finance.cashByPlayer[actor]!;
       state = command(state, actor, {
         type: "ACCEPT_CAREER_OFFER",
@@ -381,8 +398,10 @@ describe("persistent career and labor choices", () => {
         : undefined;
     expect(linkedAssetId).toBeDefined();
 
-    state = nextQuarter(state);
-    state = command(state, ids[0]!, { type: "BEGIN_ROUND" });
+    for (let quarter = 0; quarter < 2; quarter++) {
+      state = nextQuarter(state);
+      state = command(state, ids[0]!, { type: "BEGIN_ROUND" });
+    }
     while (getActiveSpotlightPlayerId(state) !== actor) {
       state = command(state, getActiveSpotlightPlayerId(state)!, {
         type: "PASS_SPOTLIGHT",
@@ -449,7 +468,7 @@ describe("persistent career and labor choices", () => {
     if (tx?.kind !== "shared-recurring-acquisition")
       throw new Error("Missing shared acquisition");
     const funded = command(opened, actor, {
-      type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+      type: "CONFIRM_TRANSACTION",
       transactionId: tx.id,
       expectedTermsRevision: tx.termsRevision,
     });
@@ -758,5 +777,113 @@ describe("persistent career and labor choices", () => {
     expect(
       projectPlayerGameState(changed, actor).self.financialDetails,
     ).not.toEqual(projectPlayerGameState(state, actor).self.financialDetails);
+  });
+});
+
+function actorNextQuarter(state: GameState, actor: PlayerId) {
+  let next = nextQuarter(state);
+  next = command(next, ids[0]!, { type: "BEGIN_ROUND" });
+  while (getActiveSpotlightPlayerId(next) !== actor)
+    next = command(next, getActiveSpotlightPlayerId(next)!, {
+      type: "PASS_SPOTLIGHT",
+    });
+  return next;
+}
+
+describe("career progression bounds", () => {
+  it("offers steady and major raises only after a two-quarter cooldown", () => {
+    const { state, actor } = ready("high-income-professional");
+    const raise = getCareerOffers(state, actor).find((offer) =>
+      offer.id.includes(":major:"),
+    )!;
+    let next = command(state, actor, {
+      type: "ACCEPT_CAREER_OFFER",
+      offerId: raise.id,
+    });
+    expect(next.progress.byPlayer[actor]!.lastCareerRaiseQuarter).toBe(
+      state.currentQuarter,
+    );
+    const raisesIn = (value: GameState) =>
+      getCareerOffers(value, actor).filter(
+        (offer) => offer.ownershipCostCents === 0,
+      );
+    next = actorNextQuarter(next, actor);
+    expect(next.currentQuarter).toBe(state.currentQuarter + 1);
+    expect(raisesIn(next)).toHaveLength(0);
+    expect(
+      applyPlayerCommand(next, actor, {
+        type: "ACCEPT_CAREER_OFFER",
+        offerId: raise.id,
+      }),
+    ).toMatchObject({ ok: false });
+    next = actorNextQuarter(next, actor);
+    expect(next.currentQuarter).toBe(state.currentQuarter + 2);
+    expect(raisesIn(next).length).toBeGreaterThan(0);
+  });
+
+  it("clamps raises at the salary cap and stops offering them at the cap", () => {
+    const { state, actor } = ready("high-income-professional");
+    const withIncome = (annual: number): GameState => ({
+      ...state,
+      finance: {
+        ...state.finance,
+        recurringByPlayer: {
+          ...state.finance.recurringByPlayer,
+          [actor]: {
+            ...state.finance.recurringByPlayer[actor]!,
+            quarterlyIncomeCents: cents(annual / 4),
+          },
+        },
+      },
+    });
+    const nearCap = getCareerOffers(withIncome(28_000_000), actor).filter(
+      (offer) => offer.ownershipCostCents === 0,
+    );
+    expect(nearCap.length).toBeGreaterThan(0);
+    for (const offer of nearCap)
+      expect(offer.annualCompensationCents).toBe(CAREER_SALARY_CAP_CENTS);
+    expect(
+      getCareerOffers(withIncome(CAREER_SALARY_CAP_CENTS), actor).filter(
+        (offer) => offer.ownershipCostCents === 0,
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("grants the executive ownership company once per match outside the executive-owner finale", () => {
+    const { state, actor } = ready("high-income-professional");
+    const funded: GameState = {
+      ...state,
+      finance: {
+        ...state.finance,
+        cashByPlayer: {
+          ...state.finance.cashByPlayer,
+          [actor]: cents(30_000_000),
+        },
+      },
+    };
+    const exec = getCareerOffers(funded, actor).find(
+      (offer) => offer.ownershipCostCents > 0,
+    )!;
+    const granted = command(funded, actor, {
+      type: "ACCEPT_CAREER_OFFER",
+      offerId: exec.id,
+    });
+    expect(granted.progress.byPlayer[actor]!.executiveCompanyGranted).toBe(
+      true,
+    );
+    const later = actorNextQuarter(actorNextQuarter(granted, actor), actor);
+    expect(
+      getCareerOffers(later, actor).some(
+        (offer) => offer.ownershipCostCents > 0,
+      ),
+    ).toBe(false);
+    const forged = applyPlayerCommand(later, actor, {
+      type: "ACCEPT_CAREER_OFFER",
+      offerId: exec.id.replace(/^career:\d+/, `career:${later.currentQuarter}`),
+    });
+    expect(forged).toMatchObject({
+      ok: false,
+      code: "CAREER_OFFER_UNAVAILABLE",
+    });
   });
 });

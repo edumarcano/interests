@@ -119,7 +119,7 @@ function fixture(
           id,
           {
             quarterlyIncomeCents: cents(
-              id === actor && labor === "employee" ? 5_000_000 : 0,
+              id === actor && labor === "employee" ? 6_000_000 : 0,
             ),
             quarterlyLivingExpenseCents: cents(1_000_000),
           },

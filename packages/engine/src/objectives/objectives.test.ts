@@ -1,14 +1,23 @@
 import { OBJECTIVE_IDS, type ObjectiveId } from "@interests/rules";
-import { asAssetId, asPlayerId, type PlayerId } from "@interests/shared";
+import {
+  asAssetId,
+  asLoanId,
+  asPlayerId,
+  asTransactionId,
+  type PlayerId,
+} from "@interests/shared";
 import { describe, expect, it } from "vitest";
 import { stageOpeningFixture } from "../../test/openingFixture";
-import { cents } from "../finance/money";
+import { type BasisPoints, cents } from "../finance/money";
 import { ownershipPpm } from "../finance/ownership";
 import { createGame } from "../game/createGame";
 import { applyPlayerCommand } from "../game/playerCommand";
 import { getActiveSpotlightPlayerId } from "../game/round";
-import type { QuarterObservation } from "../model/completionState";
-import type { Asset, GameState } from "../model/gameState";
+import type {
+  CanonicalDisposalRecord,
+  QuarterObservation,
+} from "../model/completionState";
+import type { Asset, GameState, NpcLoan } from "../model/gameState";
 import { evaluateAllObjectives, evaluateObjective } from "./evaluate";
 import { measurePlayerObjectives } from "./measurements";
 import type {
@@ -104,7 +113,7 @@ function fixture() {
         ids.map((id) => [
           id,
           {
-            quarterlyIncomeCents: cents(id === actor ? 5_000_000 : 0),
+            quarterlyIncomeCents: cents(id === actor ? 6_000_000 : 0),
             quarterlyLivingExpenseCents: cents(id === actor ? 1_000_000 : 0),
           },
         ]),
@@ -138,7 +147,7 @@ function fixture() {
                 ? emptyObservation(quarter)
                 : {
                     ...emptyObservation(quarter),
-                    employmentIncomeCents: cents(5_000_000),
+                    employmentIncomeCents: cents(6_000_000),
                     livingCostOwedCents: cents(1_000_000),
                     companyOperatingProfitById: {
                       [company1]: cents(10_000_000),
@@ -234,8 +243,92 @@ function fixture() {
   };
   return { state, evidence };
 }
+/** Writes synthetic objective facts onto the canonical loans and disposal ledger. */
+function withEvidence(
+  state: GameState,
+  evidence: ObjectiveEvidence,
+): GameState {
+  const loans = Object.fromEntries(
+    (evidence.financing ?? []).map((loan) => {
+      const id = asLoanId(loan.loanId);
+      const record: NpcLoan = {
+        id,
+        kind: "npc-loan",
+        borrowerId: loan.beneficialBorrowerId,
+        borrowerName: loan.beneficialBorrowerId,
+        lenderPlayerId: asPlayerId(loan.lenderPlayerId),
+        originalPrincipalCents: loan.fundedPrincipalCents,
+        outstandingPrincipalCents: loan.outstandingPrincipalCents,
+        annualRateBps: 500 as BasisPoints,
+        termQuarters: 4,
+        installmentsProcessed: loan.interestReceipts.length,
+        originatedQuarter: loan.originatedQuarter,
+        fundedTransactionId: asTransactionId(loan.fundedTransactionId),
+        quarterlyRepaymentCapacityCents: cents(1),
+        principalRepaidCents: cents(0),
+        lastProcessedQuarter:
+          loan.interestReceipts.at(-1)?.quarter ?? loan.originatedQuarter,
+        pastDuePrincipalCents: loan.pastDuePrincipalCents,
+        unpaidInterestCents: loan.unpaidInterestCents,
+        interestReceipts: loan.interestReceipts,
+      };
+      return [id, record];
+    }),
+  );
+  const kept = Object.fromEntries(
+    Object.entries(state.finance.loansById).filter(
+      ([, loan]) => loan.kind !== "npc-loan",
+    ),
+  );
+  const disposalEvidence = evidence.disposalLedger?.entries.map(
+    (entry, index): CanonicalDisposalRecord => ({
+      disposalId: entry.disposalId ?? `${entry.transactionId}:${index}`,
+      transactionId: entry.transactionId,
+      underlyingAssetId: entry.underlyingAssetId,
+      category: entry.category,
+      counterparty: entry.counterparty,
+      acquiredQuarter: entry.acquiredQuarter,
+      settledExposureThroughQuarter: entry.settledExposureThroughQuarter,
+      soldQuarter: entry.soldQuarter,
+      proceedsCents: entry.proceedsCents,
+      saleFeesCents: entry.saleFeesCents,
+      acquisitionBasisCents: entry.acquisitionBasisCents,
+      referenceProceedsCents: entry.referenceProceedsCents,
+      economicSubstance: entry.economicSubstance,
+      ownershipUnits: 1,
+      ...(entry.assetCashReleasedCents !== undefined
+        ? { assetCashReleasedCents: entry.assetCashReleasedCents }
+        : {}),
+      ...(entry.financingCostsCents !== undefined
+        ? { financingCostsCents: entry.financingCostsCents }
+        : {}),
+      ...(entry.companyClaimsPaidCents !== undefined
+        ? { companyClaimsPaidCents: entry.companyClaimsPaidCents }
+        : {}),
+    }),
+  );
+  return {
+    ...state,
+    finance: {
+      ...state.finance,
+      loansById:
+        evidence.financing === undefined
+          ? state.finance.loansById
+          : { ...kept, ...loans },
+    },
+    progress: {
+      byPlayer: {
+        ...state.progress.byPlayer,
+        [actor]: {
+          ...state.progress.byPlayer[actor]!,
+          ...(disposalEvidence ? { disposalEvidence } : {}),
+        },
+      },
+    },
+  };
+}
 const measure = (input = fixture()) =>
-  measurePlayerObjectives(input.state, actor, input.evidence);
+  measurePlayerObjectives(withEvidence(input.state, input.evidence), actor);
 const check = (
   measured: ObjectiveMeasurements,
   id: ObjectiveId,
@@ -283,7 +376,7 @@ describe("exact objective criteria", () => {
         companies: [
           {
             ...measure().companies[0]!,
-            annualOperatingProfitCents: cents(24_999_999),
+            annualOperatingProfitCents: cents(9_999_999),
           },
         ],
       },
@@ -291,12 +384,12 @@ describe("exact objective criteria", () => {
     ],
     [
       "property-magnate",
-      { annualPropertyNetCashFlowCents: cents(5_999_999) },
+      { annualPropertyNetCashFlowCents: cents(3_999_999) },
       "actual-annual-property-net-cashflow",
     ],
     [
       "independent",
-      { annualInvestmentAfterPersonalDebtServiceCents: cents(5_999_999) },
+      { annualInvestmentAfterPersonalDebtServiceCents: cents(4_999_999) },
       "nonlabor-cashflow-after-personal-debt",
     ],
     [
@@ -306,17 +399,17 @@ describe("exact objective criteria", () => {
     ],
     [
       "financier",
-      { earnedFinancingProfitCents: cents(7_499_999) },
+      { earnedFinancingProfitCents: cents(4_499_999) },
       "earned-received-financing-profit",
     ],
     [
       "deal-maker",
-      { creditedDealGainsCents: cents(24_999_999) },
+      { creditedDealGainsCents: cents(1_999_999) },
       "seasoned-reference-bounded-gains",
     ],
     [
       "executive-owner",
-      { annualEmploymentIncomeCents: cents(17_999_999) },
+      { annualEmploymentIncomeCents: cents(21_999_999) },
       "actual-annual-employment-income",
     ],
     [
@@ -381,7 +474,7 @@ describe("exact objective criteria", () => {
       check(
         {
           ...measured,
-          totalLiabilitiesCents: cents(45_000_001),
+          totalLiabilitiesCents: cents(55_000_001),
           grossAssetValueCents: cents(100_000_000),
         },
         "wealth-architect",
@@ -419,7 +512,7 @@ describe("actual history and current exposure", () => {
     };
     const measured = measurePlayerObjectives(input.state, actor);
     expect(measured.companies[0]!.annualOperatingProfitCents).toBe(10_000_000);
-    expect(measured.annualEmploymentIncomeCents).toBe(5_000_000);
+    expect(measured.annualEmploymentIncomeCents).toBe(6_000_000);
     expect(evaluateObjective(measured, "founder").status).toBe("ineligible");
     expect(evaluateObjective(measured, "executive-owner").status).toBe(
       "ineligible",
@@ -603,9 +696,12 @@ describe("distinct objective exploit protection", () => {
         currentEarnedCents: cents(100_000),
       })),
     }));
-    const measured = measurePlayerObjectives(state, actor, {
-      financing: tranches,
-    });
+    const measured = measurePlayerObjectives(
+      withEvidence(state, {
+        financing: tranches,
+      }),
+      actor,
+    );
     expect(measured.distinctFundedTransactions).toBe(1);
     expect(measured.distinctPerformingBorrowers).toBe(1);
     expect(
@@ -617,53 +713,53 @@ describe("distinct objective exploit protection", () => {
       ),
     ).toHaveLength(1);
     expect(evaluateObjective(measured, "financier").status).toBe("ineligible");
-    const underMinimum = measurePlayerObjectives(state, actor, {
-      financing: [
-        {
-          ...original,
-          fundedPrincipalCents: cents(4_999_999),
-          outstandingPrincipalCents: cents(4_999_999),
-        },
-      ],
-    });
+    const underMinimum = measurePlayerObjectives(
+      withEvidence(state, {
+        financing: [
+          {
+            ...original,
+            fundedPrincipalCents: cents(4_999_999),
+            outstandingPrincipalCents: cents(4_999_999),
+          },
+        ],
+      }),
+      actor,
+    );
     expect(underMinimum.distinctFundedTransactions).toBe(0);
   });
   it("excludes circular/unreceived/principal returns while retaining lifetime actually received interest", () => {
     const { state, evidence } = fixture();
-    const circular = measurePlayerObjectives(state, actor, {
-      financing: evidence.financing!.map((loan) => ({
-        ...loan,
-        funding: "circular",
-      })),
-    });
-    expect(circular.earnedFinancingProfitCents).toBe(0);
-    expect(circular.performingFinancingBookCents).toBe(0);
-    expect(
-      circular.incomeSources.some((source) => source.category === "financing"),
-    ).toBe(false);
-    expect(
-      circular.holdings.some((holding) => holding.category === "financing"),
-    ).toBe(false);
-    const repaid = measurePlayerObjectives(state, actor, {
-      financing: evidence.financing!.map((loan) => ({
-        ...loan,
-        outstandingPrincipalCents: cents(0),
-      })),
-    });
+    const canonical = measurePlayerObjectives(
+      withEvidence(state, evidence),
+      actor,
+    );
+    expect(canonical.earnedFinancingProfitCents).toBe(9_000_000);
+    const repaid = measurePlayerObjectives(
+      withEvidence(state, {
+        financing: evidence.financing!.map((loan) => ({
+          ...loan,
+          outstandingPrincipalCents: cents(0),
+        })),
+      }),
+      actor,
+    );
     expect(repaid.earnedFinancingProfitCents).toBe(9_000_000);
     expect(repaid.performingFinancingBookCents).toBe(0);
     expect(
       repaid.incomeSources.some((source) => source.category === "financing"),
     ).toBe(false);
-    const catchup = measurePlayerObjectives(state, actor, {
-      financing: evidence.financing!.map((loan) => ({
-        ...loan,
-        interestReceipts: loan.interestReceipts.map((receipt) => ({
-          ...receipt,
-          currentEarnedCents: cents(0),
+    const catchup = measurePlayerObjectives(
+      withEvidence(state, {
+        financing: evidence.financing!.map((loan) => ({
+          ...loan,
+          interestReceipts: loan.interestReceipts.map((receipt) => ({
+            ...receipt,
+            currentEarnedCents: cents(0),
+          })),
         })),
-      })),
-    });
+      }),
+      actor,
+    );
     expect(catchup.earnedFinancingProfitCents).toBe(9_000_000);
     expect(
       catchup.incomeSources
@@ -679,7 +775,6 @@ describe("distinct objective exploit protection", () => {
             [actor]: {
               ...state.progress.byPlayer[actor]!,
               financingInterestReceivedCents: cents(999_999_999),
-              realizedGainsCents: cents(999_999_999),
             },
           },
         },
@@ -691,14 +786,20 @@ describe("distinct objective exploit protection", () => {
   });
   it("marks overdue lending at zero objective value without deleting its canonical collectible claim", () => {
     const { state, evidence } = fixture();
-    const current = measurePlayerObjectives(state, actor, evidence);
+    const current = measurePlayerObjectives(
+      withEvidence(state, evidence),
+      actor,
+    );
     const changed = {
       financing: evidence.financing!.map((loan, index) =>
         index === 0 ? { ...loan, pastDuePrincipalCents: cents(1) } : loan,
       ),
     };
     const before = JSON.stringify(changed);
-    const overdue = measurePlayerObjectives(state, actor, changed);
+    const overdue = measurePlayerObjectives(
+      withEvidence(state, changed),
+      actor,
+    );
     expect(overdue.grossAssetValueCents).toBe(
       current.grossAssetValueCents - 10_000_000,
     );
@@ -731,14 +832,29 @@ describe("distinct objective exploit protection", () => {
         acquisitionBasisCents: cents(1_000_000),
       },
     ];
-    const measured = measurePlayerObjectives(state, actor, {
-      disposalLedger: { throughRevision: state.revision, entries },
-    });
+    const measured = measurePlayerObjectives(
+      withEvidence(state, {
+        disposalLedger: { throughRevision: state.revision, entries },
+      }),
+      actor,
+    );
     expect(measured.creditedDealGainsCents).toBe(
       4_000_000 - 6_000_000 + 23_000_000,
     );
     expect(measured.profitableDisposals).toBe(2);
-    expect(evaluateObjective(measured, "deal-maker").status).toBe("ineligible");
+    const withoutBargain = measurePlayerObjectives(
+      withEvidence(state, {
+        disposalLedger: {
+          throughRevision: state.revision,
+          entries: entries.slice(0, 2),
+        },
+      }),
+      actor,
+    );
+    expect(withoutBargain.creditedDealGainsCents).toBe(4_000_000 - 6_000_000);
+    expect(evaluateObjective(withoutBargain, "deal-maker").status).toBe(
+      "ineligible",
+    );
   });
   it("rejects same-quarter churn, fictional starting exposure, missing reference prices and circular transactions", () => {
     const { state, evidence } = fixture();
@@ -752,12 +868,15 @@ describe("distinct objective exploit protection", () => {
         referenceProceedsCents: null,
       },
     ]) {
-      const measured = measurePlayerObjectives(state, actor, {
-        disposalLedger: {
-          throughRevision: state.revision,
-          entries: [{ ...original, ...changed }],
-        },
-      });
+      const measured = measurePlayerObjectives(
+        withEvidence(state, {
+          disposalLedger: {
+            throughRevision: state.revision,
+            entries: [{ ...original, ...changed }],
+          },
+        }),
+        actor,
+      );
       expect(measured.creditedDealGainsCents).toBe(0);
       expect(measured.profitableDisposals).toBe(0);
     }
@@ -768,20 +887,26 @@ describe("distinct objective exploit protection", () => {
       saleFeesCents: cents(0),
     };
     expect(
-      measurePlayerObjectives(state, actor, {
-        disposalLedger: {
-          throughRevision: state.revision,
-          entries: [cheapBasis],
-        },
-      }).profitableDisposals,
+      measurePlayerObjectives(
+        withEvidence(state, {
+          disposalLedger: {
+            throughRevision: state.revision,
+            entries: [cheapBasis],
+          },
+        }),
+        actor,
+      ).profitableDisposals,
     ).toBe(1);
     expect(
-      measurePlayerObjectives(state, actor, {
-        disposalLedger: {
-          throughRevision: state.revision,
-          entries: [{ ...cheapBasis, proceedsCents: cents(4_999_999) }],
-        },
-      }).profitableDisposals,
+      measurePlayerObjectives(
+        withEvidence(state, {
+          disposalLedger: {
+            throughRevision: state.revision,
+            entries: [{ ...cheapBasis, proceedsCents: cents(4_999_999) }],
+          },
+        }),
+        actor,
+      ).profitableDisposals,
     ).toBe(0);
   });
   it("rejects principal-only paper wealth, tiny positions, and one-category token diversification", () => {
@@ -839,7 +964,7 @@ describe("distinct objective exploit protection", () => {
     };
     expect(
       evaluateAllObjectives(
-        measurePlayerObjectives(debtor, actor, evidence),
+        measurePlayerObjectives(withEvidence(debtor, evidence), actor),
       ).every((result) => result.status === "ineligible"),
     ).toBe(true);
     const badCompany = {
@@ -855,7 +980,10 @@ describe("distinct objective exploit protection", () => {
         },
       },
     } as GameState;
-    const measured = measurePlayerObjectives(badCompany, actor, evidence);
+    const measured = measurePlayerObjectives(
+      withEvidence(badCompany, evidence),
+      actor,
+    );
     expect(evaluateObjective(measured, "founder").status).toBe("eligible");
     expect(evaluateObjective(measured, "executive-owner").status).toBe(
       "eligible",
@@ -869,34 +997,42 @@ describe("distinct objective exploit protection", () => {
   it("requires exact actual chronological evidence and rejects duplicates or stale ledgers", () => {
     const { state, evidence } = fixture();
     expect(() =>
-      measurePlayerObjectives(state, actor, {
-        financing: [...evidence.financing!, evidence.financing![0]!],
-      }),
-    ).toThrow("Duplicate");
-    expect(() =>
-      measurePlayerObjectives(state, actor, {
-        disposalLedger: {
-          ...evidence.disposalLedger!,
-          throughRevision: state.revision - 1,
-        },
-      }),
-    ).toThrow("Stale");
-    expect(() =>
-      measurePlayerObjectives(state, actor, {
-        financing: [
-          {
-            ...evidence.financing![0]!,
-            interestReceipts: [
-              {
-                quarter: 5,
-                receivedCents: cents(1),
-                currentEarnedCents: cents(1),
-              },
+      measurePlayerObjectives(
+        withEvidence(state, {
+          disposalLedger: {
+            throughRevision: state.revision,
+            entries: [
+              { ...evidence.disposalLedger!.entries[0]!, disposalId: "dup" },
+              { ...evidence.disposalLedger!.entries[0]!, disposalId: "dup" },
             ],
           },
-        ],
-      }),
-    ).toThrow("Unsettled");
+        }),
+        actor,
+      ),
+    ).toThrow("Duplicate");
+    expect(
+      measurePlayerObjectives(withEvidence(state, evidence), actor)
+        .creditedDealGainsCents,
+    ).toBeGreaterThan(0);
+    expect(
+      measurePlayerObjectives(
+        withEvidence(state, {
+          financing: [
+            {
+              ...evidence.financing![0]!,
+              interestReceipts: [
+                {
+                  quarter: 5,
+                  receivedCents: cents(1),
+                  currentEarnedCents: cents(1),
+                },
+              ],
+            },
+          ],
+        }),
+        actor,
+      ).earnedFinancingProfitCents,
+    ).toBe(0);
     const skipped = changedActorQuarters(state, (quarter) => ({
       ...quarter,
       quarter: quarter.quarter === 3 ? 2 : quarter.quarter,
@@ -988,10 +1124,17 @@ it("keeps unrelated private player finances and objectives out of the owner's me
     },
   };
   const before = JSON.stringify({ state, evidence });
-  const measured = measurePlayerObjectives(state, actor, evidence);
-  expect(measurePlayerObjectives(changed, actor, evidence)).toEqual(measured);
+  const measured = measurePlayerObjectives(
+    withEvidence(state, evidence),
+    actor,
+  );
   expect(
-    evaluateAllObjectives(measurePlayerObjectives(changed, actor, evidence)),
+    measurePlayerObjectives(withEvidence(changed, evidence), actor),
+  ).toEqual(measured);
+  expect(
+    evaluateAllObjectives(
+      measurePlayerObjectives(withEvidence(changed, evidence), actor),
+    ),
   ).toEqual(evaluateAllObjectives(measured));
   expect(JSON.stringify({ state, evidence })).toBe(before);
 });

@@ -165,11 +165,10 @@ export function createProgress(
               }),
             ),
             quarters: [],
-            realizedGainsCents: cents(0),
             financingInterestReceivedCents: cents(0),
-            disposals: [],
+            lastCareerRaiseQuarter: null,
+            executiveCompanyGranted: false,
             publicMarketDisposals: [],
-            profitableDisposalAssetIds: [],
           },
         ];
       }),
@@ -423,12 +422,6 @@ export function recordBusinessPurchaseBasis(
   const sellerProgress = progress.byPlayer[seller]!;
   const acquisition = sellerProgress.assetsById[asset.id];
   if (!acquisition) throw new Error("Missing acquisition basis");
-  const realizedGainsCents = cents(
-    new FinanceDecimal(sellerProgress.realizedGainsCents)
-      .plus(price)
-      .minus(acquisition.costCents)
-      .toNumber(),
-  );
   const sellerBasis = { ...sellerProgress.assetsById };
   delete sellerBasis[asset.id];
   const buyerProgress = progress.byPlayer[buyer]!;
@@ -489,7 +482,6 @@ export function recordBusinessPurchaseBasis(
           asset.id,
           asset.ownershipByPlayerPpm[seller] ?? 0,
         ),
-        realizedGainsCents,
         ...(close
           ? {
               disposalEvidence: [
@@ -498,22 +490,6 @@ export function recordBusinessPurchaseBasis(
               ],
             }
           : {}),
-        disposals: [
-          ...sellerProgress.disposals,
-          {
-            assetId: asset.id,
-            category: asset.kind,
-            counterpartyPlayerId: buyer,
-            acquiredQuarter: acquisition.acquiredQuarter,
-            soldQuarter: quarter,
-            proceedsCents: price,
-            costCents: acquisition.costCents,
-            referenceEquityCents:
-              asset.kind === "business"
-                ? calculateBusinessEquity(asset, {}).equityValueCents
-                : asset.marketValueCents,
-          },
-        ],
       },
       [buyer]: {
         ...buyerProgress,

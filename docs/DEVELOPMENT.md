@@ -133,24 +133,45 @@ Packet 9 records the ordinary paths for all eight objectives and the four-browse
 
 ## Packet 9 ordinary Standard V1 acceptance
 
-The engine suite replays eight fixed ordinary matches through the production `applyPlayerCommand` path. Each match starts with `createGame` and the normal names, profiles, objective offers, cash and assets. The fixtures store seeds and accepted economic choices. They reconstruct setup and spotlight order, test an earlier ineligible position and rejected explicit attempts, and repeat the complete accepted sequence. Every explicit win leaves the previous settlement quarter and all random streams intact. Ordinary closings leave the match active. The two standing offers require an explicit finale. This is reachability evidence for the recorded matches.
-
-| Objective | Winning quarter | Final action |
-| --- | ---: | --- |
-| Founder | 30 | Matched independent business sale for $1,129,736.93 net |
-| Property Magnate | 32 | Standing landmark property acquisition before final settlement |
-| Independent | 27 | Leave active work after qualifying on earned non-labor income |
-| Capital Allocator | 23 | Invest $150,000 in the income fund and retain diversification |
-| Financier | 29 | Fund a $150,000 standing market contract and retain its book and liquidity |
-| Deal Maker | 30 | Deploy $400,000 after seasoned stock sales and an independent company exit |
-| Executive Owner | 16 | Accept a $100,000 executive ownership position plus its $2,000 fee |
-| Wealth Architect | 24 | Invest $200,000 in the income fund with the required position intact |
-
-A separate production-build Playwright test drives four independent browser clients through room creation, ordinary setup, varied career and market actions and an explicit Executive Owner win in Q16. The launcher fixes the match seed through a server-owned test dependency. The default server uses crypto-generated seeds. The browser performs normal credential, lobby, host-start and gameplay flows, and server persistence checks exactly one accepted finale, two closing journal entries and one result event. All four clients see the winner, economic action and public ownership after reload and process restart. The final Q16 revision retains Q15 as the last settlement. The Q32 no-finale flow retains its own ordinary browser and SQLite restart proof, with one actual Q32 settlement and no Q33 preparation.
+The engine suite replays two golden command logs through the production `applyPlayerCommand` path. Each log starts from `createGame` with the normal names, profiles, objective offers, cash and assets, applies every accepted command in order, and repeats byte-for-byte. A forged, off-turn or already-finished finale is rejected without changing state. The simulation suite adds one policy-driven witness per objective: the `active-policy-v1` policy, using only recipient projections and public rules, reaches each of the eight explicit finales from a seed prefix and game index, with no scripted turn list. This is reachability evidence for the recorded matches.
+A separate production-build Playwright test drives four independent browser clients through room creation, ordinary setup, career and fund actions and an explicit Executive Owner win in Q20. An engine test replays the same plan so rule changes cannot silently invalidate it. The launcher fixes the match seed through a server-owned test dependency. The default server uses crypto-generated seeds. The browser performs normal credential, lobby, host-start and gameplay flows, and server persistence checks exactly one accepted finale, two closing journal entries and one result event. All four clients see the winner, economic action and public ownership after reload and process restart. The final Q20 revision retains Q19 as the last settlement. The Q32 no-finale flow retains its own ordinary browser and SQLite restart proof, with one actual Q32 settlement and no Q33 preparation.
 
 Four-client purchase scenarios use that same ordinary seed mechanism to exercise both bank-plus-equity and bank-plus-player-loan financing. Each starts a private recurring company purchase, checks invite visibility and confirms one cash hold before server restart. The participants resume, complete consent and reconcile their cash and funded principal after closing.
 
-To rerun the focused evidence, use `pnpm test packages/engine/src/objectives/ordinaryAcceptance.test.ts` and `pnpm exec playwright test apps/web/e2e/objectiveVictory.spec.ts apps/web/e2e/safetyDraw.spec.ts` after building the web app. The integrated revision passed typecheck, lint with warnings, build, 1,128 Vitest cases and 21 Chromium scenarios. The Remora local manifest and hash check passed.
+To rerun the focused evidence, use `pnpm test packages/engine/src/objectives/ordinaryAcceptance.test.ts packages/engine/src/objectives/browserVictoryPlan.test.ts packages/simulation/src/objectiveReachability.test.ts` and `pnpm exec playwright test apps/web/e2e/objectiveVictory.spec.ts apps/web/e2e/safetyDraw.spec.ts` after building the web app. The integrated revision passed typecheck, lint with warnings, build, 1,128 Vitest cases and 21 Chromium scenarios. The Remora local manifest and hash check passed.
+
+## M8 legacy transaction retirement
+
+The M6 `cash-business-purchase` transaction machine and `q1-business-diagnostic` setup are retired. Ordinary matches, server recovery, and finance acceptance use Standard V1 recurring cards and the active M7 consent transactions.
+
+The four consent deals now share one coordinator. The initiator is confirmed when the proposal is opened or revised and that confirmation is legal, including after the initiator selects or withdraws a chosen business loan or equity offer. Counterparties still confirm, and the initiator still closes. Clients send `CONFIRM_TRANSACTION`, `WITHDRAW_TRANSACTION`, `CLOSE_TRANSACTION`, and `CANCEL_TRANSACTION`. A sealed auction still cancels through `CANCEL_TRANSACTION` without a terms revision. `PURSUE_FINALE` can close a qualifying founder expansion or shared recurring acquisition. Dead progress counters and the test-only objective-evidence override are removed; public-market disposal records and the accepted anti-gaming basis rules remain. Compatibility was engine `0.0.19`, shared `0.0.20`, rules `0.0.13`, and persistence `0.0.16` at that point.
+
+## M8 balance and pacing (PR-M8-5)
+
+The 40-game `m8-baseline` run of `active-policy-v1` proved the M7 constants were unbalanced. This pass applies the four approved corrections recorded in ARCH-051 and recalibrates the prototype objective targets with the same policy.
+
+| Telemetry, 40 games | Baseline `m8-baseline` | Rebalanced `m8-rebalanced` |
+| --- | --- | --- |
+| Ordinary wins / safety draws | 22 / 18 (45% draws) | 40 / 0 |
+| Win quarter (min / median / max) | Q12 / Q17 for Executive Owner | Q16 / Q20 / Q28 overall |
+| Wins by objective | Executive Owner 19; Founder, Property Magnate, Independent, Financier, Deal Maker 0 | Capital Allocator 10, Executive Owner 8, Deal Maker 7, Property Magnate 5, Financier 3, Wealth Architect 3, Founder 2, Independent 2 |
+| Largest single-objective share | 19 of 19 wins | 25% (10 of 40) |
+| Passive review draws, Q1-Q8 / Q9+ | 82.2% / 78.8% | 0% / 0% |
+| Major raises per game | 25.6, uncapped salary | 26.6, salary capped at $300,000 with a two-quarter gap |
+| Business expansions | 432 uncapped, $3.52M | 318 capped, $1.46M |
+| Market loans defaulting | 11 of 11 `seasonal-freight-loan` | 4 `seasonal-freight-loan` defaults; 53 of 210 funded market loans defaulted overall, mostly in recession quarters |
+| Command rejections | not reported | 9 `FINALE_INELIGIBLE` attempts, no other rejection codes |
+
+Executive Owner now needs the one-time executive position to reach its tier, so it competes at Q22.5 rather than dominating. Independent remains the slowest route at a Q26.5 median over two wins. Wealth Architect, Founder and Independent are still thin, and human sessions must judge them. Per-seat win rates are 50% for Capital Allocator and 42% for Executive Owner, and the Early-Stage Entrepreneur profile won none of its 20 seats; these are open M8 findings, not resolved balance.
+
+`BUY_PROPERTY` and `SELL_PROPERTY` are accepted inside `PURSUE_FINALE`, as are property-acquisition and joint-property consent closes and secondary stake sales. The server schema and shared protocol accept them. Compatibility is engine `0.0.20`, shared `0.0.21`, rules `0.0.14` and persistence `0.0.17`.
+
+Reproduce the telemetry with `pnpm --filter @interests/simulation simulate -- --scenario active-policy-v1 --games 40 --seed-prefix m8-rebalanced`. The Chromium run of `objectiveVictory.spec.ts` could not execute in the sandbox because browsers are not installed. Its exact seed and button plan is proven through the engine in `browserVictoryPlan.test.ts`.
+
+## M8 educational receipts and projections (PR-M8-6)
+
+PR-M8-6 extends the canonical settlement outcome and the recipient projections so the mobile player view can render a truthful Last Quarter Receipt without client-side finance. The outcome now holds per-player cash summaries that reconcile to the journal, per-instrument market revaluation lines and per-property settlement rows. Each player sees only their own lines. Public economic conditions add the base-rate change, a bucketed economic-activity readout and the last market returns, and still never expose the hidden regime. Objective checks carry display units, assets and loans carry human names, pending business expansions are visible, and objective summaries are split into build and finale text. Compatibility is engine `0.0.20`, shared `0.0.21`, rules `0.0.14`, and persistence `0.0.17`.
+
 
 ## M8 legacy transaction retirement
 

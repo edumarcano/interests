@@ -319,12 +319,12 @@ describe("managed purchased-company operating activation", () => {
     expect(result.state.currentQuarter).toBe(2);
     expect(asset).toMatchObject({
       annualRevenueCents: 10_000_000,
-      annualOperatingProfitCents: 2_000_000,
+      annualOperatingProfitCents: 1_400_000,
       enterpriseValueCents: 10_000_000,
       operatingModel: {
         sensitivity: "low",
         fixedAnnualLaborCostsCents: 6_000_000,
-        referenceAnnualNonLaborCostsCents: 2_000_000,
+        referenceAnnualNonLaborCostsCents: 2_600_000,
         firstOperatingQuarter: 2,
         quarters: [],
       },

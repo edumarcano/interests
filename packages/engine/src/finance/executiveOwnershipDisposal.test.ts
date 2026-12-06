@@ -1,6 +1,5 @@
 import { asPlayerId, type PlayerId } from "@interests/shared";
 import { describe, expect, it } from "vitest";
-import { ORDINARY_OBJECTIVE_PLANS } from "../../test/ordinaryObjectivePlans";
 import { getCareerOffers } from "../game/career";
 import { createGame } from "../game/createGame";
 import {
@@ -10,6 +9,11 @@ import {
 import { getActiveSpotlightPlayerId } from "../game/round";
 import { assertGameState } from "../invariants/assertGameState";
 import type { BusinessAsset, GameState } from "../model/gameState";
+import {
+  authorRecurringBusinessBuyer,
+  recurringBusinessExitQuote,
+  sellRecurringBusiness,
+} from "../opportunities/recurringBusinessExit";
 import { cents } from "./money";
 import { ownershipPpm } from "./ownership";
 import { recordBusinessPurchaseBasis } from "./progress";
@@ -18,6 +22,12 @@ const seats = ["a", "b", "c", "d"].map(asPlayerId);
 
 function send(state: GameState, actor: PlayerId, command: WirePlayerCommand) {
   const result = applyPlayerCommand(state, actor, command);
+  if (
+    !result.ok &&
+    (result.code === "CAPITAL_ALREADY_CONFIRMED" ||
+      result.code === "PROPERTY_ALREADY_CONFIRMED")
+  )
+    return { ok: true as const, state, journalEntries: [] as const };
   if (!result.ok) throw new Error(`${command.type}: ${result.code}`);
   assertGameState(result.state);
   return result;
@@ -125,10 +135,10 @@ function sellStake(
   const terms = binding(current);
   for (const participant of [buyer, actor])
     current = send(current, participant, {
-      type: "CONFIRM_BUSINESS_CAPITAL",
+      type: "CONFIRM_TRANSACTION",
       ...terms,
     }).state;
-  return send(current, actor, { type: "CLOSE_BUSINESS_CAPITAL", ...terms });
+  return send(current, actor, { type: "CLOSE_TRANSACTION", ...terms });
 }
 
 function sellerFeeCents(
@@ -139,80 +149,55 @@ function sellerFeeCents(
     .reduce((sum, entry) => sum + entry.amountCents, 0);
 }
 
-/** Replays the accepted Founder witness to the spotlight before its matched exit. */
-function founderBeforeExit() {
-  const plan = ORDINARY_OBJECTIVE_PLANS.find(
-    (row) => row.objectiveId === "founder",
-  )!;
-  const players = ["player-1", "player-2", "player-3", "player-4"].map(
-    asPlayerId,
+/** Ordinary executive purchase, seasoned for two quarters, with an authored matched-buyer card. */
+function executiveBeforeExit() {
+  const { state: seasoned, actor, assetId } = executivePosition();
+  let state = advanceTo(seasoned, actor, seasoned.currentQuarter + 1);
+  const opportunityId = state.content.cardsByPlayer[actor]!.id;
+  const businessBuyer = authorRecurringBusinessBuyer(
+    state,
+    actor,
+    opportunityId,
+    0,
+    0,
   );
-  let state = createGame({
-    gameId: `ordinary-acceptance-${plan.objectiveId}`,
-    seed: plan.seed,
-    playerIds: players,
-  });
-  const winner = asPlayerId(plan.winnerId);
-  const act = (actor: PlayerId, command: WirePlayerCommand) => {
-    const result = applyPlayerCommand(state, actor, command);
-    if (!result.ok) throw new Error(`${command.type}: ${result.code}`);
-    state = result.state;
+  expect(businessBuyer.assetId).toBe(assetId);
+  state = {
+    ...state,
+    content: {
+      ...state.content,
+      cardsByPlayer: {
+        ...state.content.cardsByPlayer,
+        [actor]: {
+          ...state.content.cardsByPlayer[actor]!,
+          businessBuyer,
+          templateId: "independent-business-buyer",
+          category: "business",
+          status: "available",
+          askingPriceCents: cents(businessBuyer.operatingEnterpriseBidCents),
+          investigationFeeCents: cents(0),
+          investigated: false,
+          facts: null,
+        },
+      },
+    },
   };
-  for (const actor of players)
-    act(actor, {
-      type: "CHOOSE_OBJECTIVE",
-      objectiveId:
-        actor === winner
-          ? plan.objectiveId
-          : state.players[actor]!.offeredObjectiveIds[0]!,
-    });
-  act(winner, { type: "SET_FOCUS", focus: plan.initialFocus });
-  for (;;) {
-    act(players[0]!, { type: "BEGIN_ROUND" });
-    while (state.round?.stage === "spotlight") {
-      const actor = getActiveSpotlightPlayerId(state)!;
-      if (actor !== winner) {
-        act(actor, { type: "PASS_SPOTLIGHT" });
-        continue;
-      }
-      if (state.currentQuarter === plan.winningQuarter) {
-        const action = plan.finalAction;
-        if (action.type !== "SELL_RECURRING_BUSINESS")
-          throw new Error("Expected the Founder matched exit");
-        const assetId = state.content.cardsByPlayer[winner]!.businessBuyer!
-          .assetId as BusinessAsset["id"];
-        const progress = state.progress.byPlayer[winner]!;
-        expect(progress.labor.kind).toBe("employment");
-        // Synthetic labor link: the witness already holds this whole company while employed.
-        const linked: GameState = {
-          ...state,
-          progress: {
-            byPlayer: {
-              ...state.progress.byPlayer,
-              [winner]: {
-                ...progress,
-                labor: {
-                  kind: "employment",
-                  role: "executive",
-                  ownershipPositionAssetId: assetId,
-                },
-              },
-            },
-          },
-        };
-        assertGameState(linked);
-        return { state: linked, winner, action, assetId };
-      }
-      for (const command of plan.actions.find(
-        (row) => row.quarter === state.currentQuarter,
-      )?.commands ?? [])
-        act(actor, command);
-      if (getActiveSpotlightPlayerId(state) === actor)
-        act(actor, { type: "PASS_SPOTLIGHT" });
-    }
-  }
+  assertGameState(state);
+  const quote = recurringBusinessExitQuote(state, actor);
+  if (!quote) throw new Error("Expected a matched exit quote");
+  return {
+    state,
+    winner: actor,
+    assetId,
+    opportunityId,
+    quoteId: quote.id,
+    action: {
+      type: "SELL_RECURRING_BUSINESS" as const,
+      opportunityId,
+      quoteId: quote.id,
+    },
+  };
 }
-
 describe("disposing of a whole executive ownership position", () => {
   it("releases the position after a one-step 100% secondary stake sale and books the realized gain", () => {
     const { state, actor, buyer, assetId } = executivePosition();
@@ -225,12 +210,13 @@ describe("disposing of a whole executive ownership position", () => {
       sold.state.progress.byPlayer[actor]!.assetsById[assetId],
     ).toBeUndefined();
     expectReleasedPosition(sold.state, actor);
-    expect(sold.state.progress.byPlayer[actor]!.realizedGainsCents).toBe(
-      state.progress.byPlayer[actor]!.realizedGainsCents +
-        500_000 -
-        sellerFeeCents(sold.journalEntries) -
-        basis.costCents,
-    );
+    expect(
+      sold.state.progress.byPlayer[actor]!.disposalEvidence?.at(-1),
+    ).toMatchObject({
+      proceedsCents: 500_000,
+      saleFeesCents: sellerFeeCents(sold.journalEntries),
+      acquisitionBasisCents: basis.costCents,
+    });
   });
 
   it("keeps the position through a partial sale and releases it when the remaining stake is sold", () => {
@@ -248,9 +234,18 @@ describe("disposing of a whole executive ownership position", () => {
       rest.state.finance.assetsById[assetId]!.ownershipByPlayerPpm,
     ).toEqual({ [buyer]: 1_000_000 });
     expectReleasedPosition(rest.state, actor);
-    expect(rest.state.progress.byPlayer[actor]!.realizedGainsCents).toBe(
-      state.progress.byPlayer[actor]!.realizedGainsCents +
-        1_000_000 -
+    const records = rest.state.progress.byPlayer[actor]!.disposalEvidence ?? [];
+    expect(
+      records.reduce(
+        (sum, record) =>
+          sum +
+          record.proceedsCents -
+          record.saleFeesCents -
+          record.acquisitionBasisCents,
+        0,
+      ),
+    ).toBe(
+      1_000_000 -
         sellerFeeCents(half.journalEntries) -
         sellerFeeCents(rest.journalEntries) -
         basis.costCents,
@@ -283,16 +278,17 @@ describe("disposing of a whole executive ownership position", () => {
       [buyer]: 1_000_000,
     });
     expectReleasedPosition(current, actor);
-    expect(current.progress.byPlayer[actor]!.realizedGainsCents).toBe(
-      state.progress.byPlayer[actor]!.realizedGainsCents +
-        500_000 -
-        sellerFeeCents(closed!.journalEntries) -
-        basis.costCents,
+    const auctionRecord =
+      current.progress.byPlayer[actor]!.disposalEvidence?.at(-1);
+    expect(auctionRecord?.proceedsCents).toBe(500_000);
+    expect(auctionRecord?.saleFeesCents).toBe(
+      sellerFeeCents(closed!.journalEntries),
     );
+    expect(auctionRecord?.acquisitionBasisCents).toBe(basis.costCents);
   });
 
   it("releases the position after an ordinary matched recurring business exit", () => {
-    const { state, winner, action, assetId } = founderBeforeExit();
+    const { state, winner, action, assetId } = executiveBeforeExit();
     const sold = send(state, winner, action).state;
     expect(sold.phase).toBe("ready-for-first-round");
     expect(
@@ -301,23 +297,27 @@ describe("disposing of a whole executive ownership position", () => {
     expectReleasedPosition(sold, winner);
   });
 
-  it("releases the position when the matched exit is the Founder finale", () => {
-    const { state, winner, action, assetId } = founderBeforeExit();
-    const finished = send(state, winner, {
-      type: "PURSUE_FINALE",
-      action,
-    }).state;
-    expect(finished.result).toEqual({
-      kind: "objective-victory",
-      winnerPlayerId: winner,
-      completedQuarter: state.currentQuarter,
-    });
+  it("releases the position when the matched exit closes through an owning finalizer", () => {
+    const { state, winner, assetId, opportunityId, quoteId } =
+      executiveBeforeExit();
+    let observed: GameState | undefined;
+    const finished = sellRecurringBusiness(
+      state,
+      winner,
+      opportunityId,
+      quoteId,
+      ({ draft }) => {
+        observed = draft;
+        return { ok: true, state: draft, journalEntries: [] };
+      },
+    );
+    expect(finished.ok).toBe(true);
+    expect(observed).toBeDefined();
     expect(
-      (finished.finance.assetsById[assetId] as BusinessAsset).npcSale,
+      (observed!.finance.assetsById[assetId] as BusinessAsset).npcSale,
     ).toBeDefined();
-    expectReleasedPosition(finished, winner);
+    expectReleasedPosition(observed!, winner);
   });
-
   it("releases the position when a whole company basis transfers through a negotiated cash purchase", () => {
     const { state, actor, buyer, assetId } = executivePosition();
     const asset = state.finance.assetsById[assetId] as BusinessAsset;

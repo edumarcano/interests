@@ -1,5 +1,7 @@
 import {
+  CAREER_RAISE_COOLDOWN_QUARTERS,
   CAREER_REENTRY_ANNUAL_CENTS,
+  CAREER_SALARY_CAP_CENTS,
   CAREER_TEMPLATES,
   EXECUTIVE_COMPANY_OPERATING_CALIBRATION,
   EXECUTIVE_COMPANY_TERMS,
@@ -47,19 +49,41 @@ export function getCareerOffers(
     return [];
   const capacity = currentAnnualLaborCompensation(state, playerId);
   if (capacity === null) return [];
-  const labor = state.progress.byPlayer[playerId]!.labor;
+  const progress = state.progress.byPlayer[playerId]!;
+  const labor = progress.labor;
+  const raiseAllowed =
+    progress.lastCareerRaiseQuarter === null ||
+    state.currentQuarter >=
+      progress.lastCareerRaiseQuarter + CAREER_RAISE_COOLDOWN_QUARTERS;
   return CAREER_TEMPLATES.filter(
     (t) =>
       capacity >= t.minimumAnnualCapacityCents &&
-      (capacity > 0 || t.transitionCostCents === 0),
+      (capacity > 0 || t.transitionCostCents === 0) &&
+      // Only the executive-owner finale may repeat the one-time ownership position.
+      !(
+        t.ownershipCostCents > 0 &&
+        progress.executiveCompanyGranted &&
+        state.players[playerId]!.selectedObjectiveId !== "executive-owner"
+      ) &&
+      !(
+        capacity > 0 &&
+        t.ownershipCostCents === 0 &&
+        (!raiseAllowed || capacity >= CAREER_SALARY_CAP_CENTS)
+      ),
   ).flatMap((t) => {
-    const quarterly = new FinanceDecimal(
+    const unclamped = new FinanceDecimal(
       capacity || CAREER_REENTRY_ANNUAL_CENTS,
     )
       .times(capacity ? 10000 + t.raiseBps : 10000)
       .div(40000)
       .round()
       .toNumber();
+    const quarterly = capacity
+      ? Math.min(
+          unclamped,
+          Math.floor(Math.max(CAREER_SALARY_CAP_CENTS, capacity) / 4),
+        )
+      : unclamped;
     if (!Number.isSafeInteger(quarterly * 4)) return [];
     const ownershipPurchaseFeeCents = new FinanceDecimal(t.ownershipCostCents)
       .times(TRANSACTION_FEES_BPS.business.purchase)
@@ -78,7 +102,9 @@ export function getCareerOffers(
             ? ("executive" as const)
             : ("professional" as const),
         annualCompensationCents: quarterly * 4,
-        raiseBps: capacity ? t.raiseBps : 0,
+        raiseBps: capacity
+          ? Math.round(((quarterly * 4 - capacity) * 10_000) / capacity)
+          : 0,
         transitionCostCents: t.transitionCostCents,
         ownershipCostCents: t.ownershipCostCents,
         ownershipPurchaseFeeCents,
@@ -167,6 +193,13 @@ export function applyCareerCommand(
       : getCareerOffers(state, playerId).find((o) => o.id === offerId);
   if (offerId !== null && !offer) return reject("CAREER_OFFER_UNAVAILABLE");
   if (offer && !offer.affordable) return reject("INSUFFICIENT_FUNDS");
+  if (
+    offer &&
+    offer.ownershipCostCents > 0 &&
+    previous.executiveCompanyGranted &&
+    !finalize
+  )
+    return reject("CAREER_OFFER_UNAVAILABLE");
   try {
     let draft = leaveOwnerWork(state, playerId);
     const journals = [];
@@ -216,6 +249,7 @@ export function applyCareerCommand(
         const asset: BusinessAsset = {
           id: generated.id,
           kind: "business",
+          displayName: "Executive ownership position",
           cashPolicyId: "retained-profit-v1",
           operatingModel: createManagedBusinessOperatingModel({
             ...EXECUTIVE_COMPANY_TERMS,
@@ -285,6 +319,13 @@ export function applyCareerCommand(
           ...draft.progress.byPlayer,
           [playerId]: {
             ...previous,
+            lastCareerRaiseQuarter:
+              offer &&
+              (currentAnnualLaborCompensation(state, playerId) ?? 0) > 0
+                ? state.currentQuarter
+                : previous.lastCareerRaiseQuarter,
+            executiveCompanyGranted:
+              previous.executiveCompanyGranted || !!ownershipPositionAssetId,
             labor: offer
               ? {
                   kind: "employment",

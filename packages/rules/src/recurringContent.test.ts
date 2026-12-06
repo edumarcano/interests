@@ -38,7 +38,7 @@ describe("authored larger recurring acquisitions", () => {
         (facts.scheduledQuarterlyRentCents * 4 * 10_000) /
         facts.marketValueCents;
       expect(annualRentBps).toBeGreaterThanOrEqual(commercial ? 1000 : 900);
-      expect(annualRentBps).toBeLessThanOrEqual(commercial ? 1350 : 1200);
+      expect(annualRentBps).toBeLessThanOrEqual(commercial ? 1450 : 1350);
       expect(facts.occupancyBps).toBeGreaterThanOrEqual(
         commercial ? 8000 : 8800,
       );

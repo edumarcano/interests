@@ -75,6 +75,13 @@ it("accepts only strictly nested explicit finale actions without client objectiv
       offerId: "career:5:executive:20000000:employment",
     },
     { type: "CONFIRM_INDEPENDENCE" },
+    {
+      type: "BUY_PROPERTY",
+      catalogueId: "commercial-plaza",
+      principalCents: 40_000_000,
+      rateKind: "fixed",
+    },
+    { type: "SELL_PROPERTY", assetId: "asset-1" },
   ];
   for (const action of actions) {
     const command = { type: "PURSUE_FINALE", action };

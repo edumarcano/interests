@@ -348,21 +348,24 @@ describe("canonical progress accounting", () => {
         loansById: state.finance.loansById,
       },
     );
-    expect(next.byPlayer[seller]?.realizedGainsCents).toBe(
-      before.byPlayer[seller]!.realizedGainsCents + price - cost,
-    );
+    expect(
+      (next.byPlayer[seller]?.disposalEvidence?.at(-1)?.proceedsCents ?? 0) -
+        (next.byPlayer[seller]?.disposalEvidence?.at(-1)?.saleFeesCents ?? 0) -
+        (next.byPlayer[seller]?.disposalEvidence?.at(-1)
+          ?.acquisitionBasisCents ?? 0),
+    ).toBe(price - cost);
     expect(next.byPlayer[seller]?.assetsById[asset.id]).toBeUndefined();
     expect(next.byPlayer[buyer]?.assetsById[asset.id]).toMatchObject({
       costCents: price,
       acquiredQuarter: 1,
       ownershipPpm: 1_000_000,
     });
-    expect(next.byPlayer[seller]?.disposals.at(-1)).toMatchObject({
-      assetId: asset.id,
+    expect(next.byPlayer[seller]?.disposalEvidence?.at(-1)).toMatchObject({
+      underlyingAssetId: asset.id,
       category: "business",
-      counterpartyPlayerId: buyer,
+      counterparty: { kind: "player", id: buyer },
       proceedsCents: price,
-      costCents: cost,
+      acquisitionBasisCents: cost,
     });
     expect(state.progress).toEqual(before);
   });
@@ -438,39 +441,6 @@ describe("canonical progress accounting", () => {
     expect(observation.companyOperatingProfitById[original.id]).toBe(
       original.annualOperatingProfitCents / 4,
     );
-  });
-
-  it("rejects gain overflow without mutating either party's acquisition evidence", () => {
-    const state = ready();
-    const { asset: company, seller, buyer } = soleCompany(state);
-    const progress = {
-      byPlayer: {
-        ...state.progress.byPlayer,
-        [seller]: {
-          ...state.progress.byPlayer[seller]!,
-          realizedGainsCents: cents(Number.MAX_SAFE_INTEGER),
-        },
-      },
-    };
-    const before = structuredClone(progress);
-    const asset = {
-      ...company,
-      ownershipByPlayerPpm: { [buyer]: 1_000_000 },
-    } as BusinessAsset;
-    expect(() =>
-      recordBusinessPurchaseBasis(
-        progress,
-        seller,
-        buyer,
-        asset,
-        cents(
-          state.progress.byPlayer[seller]!.assetsById[company.id]!.costCents +
-            1,
-        ),
-        1,
-      ),
-    ).toThrow(RangeError);
-    expect(progress).toEqual(before);
   });
 
   it("does not invent a zero cost when acquisition evidence is missing", () => {

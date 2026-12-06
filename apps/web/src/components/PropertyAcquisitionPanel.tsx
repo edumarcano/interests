@@ -1,5 +1,6 @@
 import type {
   CommandAckResult,
+  ConsentTransactionCommand,
   MatchPlayerView,
   PlayerCommand,
   PropertyAcquisitionCommand,
@@ -78,7 +79,9 @@ export function PropertyAcquisitionPanel({
       ),
     );
   }
-  async function send(command: PropertyAcquisitionCommand) {
+  async function send(
+    command: PropertyAcquisitionCommand | ConsentTransactionCommand,
+  ) {
     setPending(true);
     setError(null);
     try {
@@ -92,12 +95,8 @@ export function PropertyAcquisitionPanel({
     }
   }
   const bound = (
-    type:
-      | "CONFIRM_PROPERTY_ACQUISITION"
-      | "WITHDRAW_PROPERTY_ACQUISITION"
-      | "CLOSE_PROPERTY_ACQUISITION"
-      | "CANCEL_PROPERTY_ACQUISITION",
-  ): PropertyAcquisitionCommand => ({
+    type: ConsentTransactionCommand["type"],
+  ): ConsentTransactionCommand => ({
     type,
     transactionId: tx!.id,
     expectedTermsRevision: tx!.termsRevision,
@@ -200,7 +199,9 @@ export function PropertyAcquisitionPanel({
                 {formatCents(buyer.cashContributionCents)}, receives{" "}
                 {formatOwnershipPpm(buyer.ownershipPpm)} ownership:{" "}
                 {tx.confirmedPlayerIds.includes(buyer.playerId)
-                  ? "confirmed"
+                  ? buyer.playerId === tx.leadPlayerId
+                    ? "confirmed (initiator)"
+                    : "confirmed"
                   : "awaiting confirmation"}
                 .
               </li>
@@ -220,14 +221,16 @@ export function PropertyAcquisitionPanel({
                 send(
                   bound(
                     tx.confirmedPlayerIds.includes(self)
-                      ? "WITHDRAW_PROPERTY_ACQUISITION"
-                      : "CONFIRM_PROPERTY_ACQUISITION",
+                      ? "WITHDRAW_TRANSACTION"
+                      : "CONFIRM_TRANSACTION",
                   ),
                 )
               }
             >
               {tx.confirmedPlayerIds.includes(self)
-                ? "Withdraw purchase confirmation"
+                ? tx.leadPlayerId === self
+                  ? "Withdraw confirmation"
+                  : "Withdraw purchase confirmation"
                 : "Confirm exact purchase terms"}
             </button>
             {tx.leadPlayerId === self && (
@@ -241,7 +244,7 @@ export function PropertyAcquisitionPanel({
                       tx.confirmedPlayerIds.includes(buyer.playerId),
                     )
                   }
-                  onClick={() => send(bound("CLOSE_PROPERTY_ACQUISITION"))}
+                  onClick={() => send(bound("CLOSE_TRANSACTION"))}
                 >
                   Close shared property purchase
                 </button>
@@ -257,7 +260,7 @@ export function PropertyAcquisitionPanel({
                   className="btn-secondary"
                   type="button"
                   disabled={disabled}
-                  onClick={() => send(bound("CANCEL_PROPERTY_ACQUISITION"))}
+                  onClick={() => send(bound("CANCEL_TRANSACTION"))}
                 >
                   Cancel shared purchase
                 </button>

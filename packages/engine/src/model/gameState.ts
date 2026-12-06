@@ -183,6 +183,8 @@ export type Loan =
   | AssetBankLoan;
 
 export interface PropertyAsset {
+  /** Human-readable name persisted at creation; catalogue properties derive theirs. */
+  readonly displayName?: string;
   /** Absent on grandfathered properties whose mortgage remains personal. */
   readonly cashCents?: Cents;
   readonly debtServiceReserveCents?: Cents;
@@ -228,6 +230,8 @@ export interface BusinessOperatingModel {
 }
 
 export interface BusinessAsset {
+  /** Human-readable name persisted at creation. */
+  readonly displayName?: string;
   readonly operatingModel?: BusinessOperatingModel;
   /** Sold-company ledger retained for earned rights, canonical loans and claims. No player ownership remains. */
   readonly npcSale?: {
@@ -318,6 +322,8 @@ export interface EconomyState {
   readonly operatingRandom: RandomState;
   readonly currentRegime: EconomicRegimeId;
   readonly baseRateBps: BasisPoints;
+  /** Public change in the base rate applied by the most recent settlement; 0 before any. */
+  readonly lastBaseRateChangeBps: number;
   readonly lastMarketUpdate: MarketUpdateRecord | null;
 }
 

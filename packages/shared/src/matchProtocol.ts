@@ -55,10 +55,32 @@ export interface InvestigateOpportunityCommandPayload {
   readonly opportunityId: string;
 }
 
-export interface CancelActiveTransactionCommandPayload {
-  readonly type: "CANCEL_ACTIVE_TRANSACTION";
+export interface ConfirmTransactionCommand {
+  readonly type: "CONFIRM_TRANSACTION";
   readonly transactionId: string;
+  readonly expectedTermsRevision: number;
 }
+export interface WithdrawTransactionCommand {
+  readonly type: "WITHDRAW_TRANSACTION";
+  readonly transactionId: string;
+  readonly expectedTermsRevision: number;
+}
+export interface CloseTransactionCommand {
+  readonly type: "CLOSE_TRANSACTION";
+  readonly transactionId: string;
+  readonly expectedTermsRevision: number;
+}
+/** Revision is required for consent deals and ignored for a sealed business auction. */
+export interface CancelTransactionCommand {
+  readonly type: "CANCEL_TRANSACTION";
+  readonly transactionId: string;
+  readonly expectedTermsRevision?: number;
+}
+export type ConsentTransactionCommand =
+  | ConfirmTransactionCommand
+  | WithdrawTransactionCommand
+  | CloseTransactionCommand
+  | CancelTransactionCommand;
 
 export interface PublicMarketTradeLeg {
   readonly instrumentId: string;
@@ -105,7 +127,20 @@ export interface PursueFinaleCommandPayload {
     | AcquireRecurringCommand
     | SellRecurringBusinessCommand
     | FundRecurringLoanCommand
+    | CloseTransactionCommand
+    | BuyPropertyCommand
+    | SellPropertyCommand
     | { readonly type: "CONFIRM_INDEPENDENCE" };
+}
+export interface BuyPropertyCommand {
+  readonly type: "BUY_PROPERTY";
+  readonly catalogueId: string;
+  readonly principalCents: number;
+  readonly rateKind: "fixed" | "variable";
+}
+export interface SellPropertyCommand {
+  readonly type: "SELL_PROPERTY";
+  readonly assetId: string;
 }
 export interface CareerOfferView {
   readonly id: string;
@@ -130,14 +165,10 @@ export interface CareerOfferView {
 }
 
 export type PropertyCommand =
+  | BuyPropertyCommand
+  | SellPropertyCommand
   | {
-      readonly type: "BUY_PROPERTY";
-      readonly catalogueId: string;
-      readonly principalCents: number;
-      readonly rateKind: "fixed" | "variable";
-    }
-  | {
-      readonly type: "SELL_PROPERTY" | "RENOVATE_PROPERTY";
+      readonly type: "RENOVATE_PROPERTY";
       readonly assetId: string;
     }
   | {
@@ -177,6 +208,7 @@ export interface PropertyOfferView {
 }
 export interface PropertyManagementView {
   readonly assetId: string;
+  readonly displayName: string;
   readonly cashCents: number;
   readonly reserveTargetCents: number;
   readonly payoffCents: number;
@@ -230,14 +262,6 @@ export type BusinessCapitalCommand =
       readonly transactionId: string;
       readonly expectedTermsRevision: number;
       readonly terms: BusinessCapitalTerms;
-    }
-  | {
-      readonly type:
-        | "CONFIRM_BUSINESS_CAPITAL"
-        | "WITHDRAW_BUSINESS_CAPITAL"
-        | "CLOSE_BUSINESS_CAPITAL";
-      readonly transactionId: string;
-      readonly expectedTermsRevision: number;
     }
   | {
       readonly type: "OFFER_BUSINESS_LOAN";
@@ -353,15 +377,6 @@ export type JointPropertyCommand =
       readonly transactionId: string;
       readonly expectedTermsRevision: number;
       readonly terms: JointPropertyTerms;
-    }
-  | {
-      readonly type:
-        | "CONFIRM_JOINT_PROPERTY"
-        | "WITHDRAW_JOINT_PROPERTY"
-        | "CLOSE_JOINT_PROPERTY"
-        | "CANCEL_JOINT_PROPERTY";
-      readonly transactionId: string;
-      readonly expectedTermsRevision: number;
     };
 export interface JointPropertyView {
   readonly id: string;
@@ -408,15 +423,6 @@ export type PropertyAcquisitionCommand =
       readonly transactionId: string;
       readonly expectedTermsRevision: number;
       readonly terms: PropertyAcquisitionTerms;
-    }
-  | {
-      readonly type:
-        | "CONFIRM_PROPERTY_ACQUISITION"
-        | "WITHDRAW_PROPERTY_ACQUISITION"
-        | "CLOSE_PROPERTY_ACQUISITION"
-        | "CANCEL_PROPERTY_ACQUISITION";
-      readonly transactionId: string;
-      readonly expectedTermsRevision: number;
     };
 export interface PropertyAcquisitionView {
   readonly id: string;
@@ -482,15 +488,6 @@ export type SharedRecurringAcquisitionCommand =
       readonly transactionId: string;
       readonly expectedTermsRevision: number;
       readonly terms: SharedRecurringAcquisitionTerms;
-    }
-  | {
-      readonly type:
-        | "CONFIRM_SHARED_RECURRING_ACQUISITION"
-        | "WITHDRAW_SHARED_RECURRING_ACQUISITION"
-        | "CLOSE_SHARED_RECURRING_ACQUISITION"
-        | "CANCEL_SHARED_RECURRING_ACQUISITION";
-      readonly transactionId: string;
-      readonly expectedTermsRevision: number;
     };
 export interface SharedRecurringAcquisitionView {
   readonly id: string;
@@ -611,7 +608,7 @@ export type PlayerCommand =
   | BeginRoundCommandPayload
   | PassSpotlightCommandPayload
   | InvestigateOpportunityCommandPayload
-  | CancelActiveTransactionCommandPayload;
+  | ConsentTransactionCommand;
 
 export interface PlayerCommandEnvelope {
   readonly commandId: CommandId | string;
@@ -673,9 +670,18 @@ export interface MatchObjectiveOptionView {
   readonly id: string;
   readonly name: string;
   readonly family: string;
+  /** What must be built or held. */
+  readonly summary: string;
+  /** How the winning finale action is triggered. */
+  readonly finaleSummary: string;
 }
 
 export interface MatchSelfBusinessAssetView {
+  readonly displayName: string;
+  /** Capital already committed to an expansion that takes effect at next quarter's settlement; zero when none. */
+  readonly pendingExpansionCents: number;
+  readonly pendingExpansionEffectiveQuarter: number | null;
+  readonly pendingExpansionAnnualProfitCents: number;
   readonly companyCashCents?: number;
   readonly operatingArrearsCents?: number;
   readonly equityValueCents?: number;
@@ -696,6 +702,7 @@ export interface MatchSelfBusinessAssetView {
 
 export interface MatchSelfLoanView {
   readonly id: string;
+  readonly displayName: string;
   readonly kind: string;
   readonly role: "borrower" | "lender" | "company-borrower" | "asset-borrower";
   readonly counterpartyNickname: string;
@@ -710,7 +717,77 @@ export interface MatchSelfLoanView {
   readonly status?: "current" | "in-arrears" | "repaid";
 }
 
+export interface SelfCashSummaryView {
+  readonly openingCashCents: number;
+  readonly closingCashCents: number;
+  readonly netCashChangeCents: number;
+  readonly workCompensationCents: number;
+  readonly cashYieldCents: number;
+  readonly publicMarketDividendsCents: number;
+  readonly propertyDistributionsCents: number;
+  readonly businessDistributionsCents: number;
+  readonly loanInterestReceivedCents: number;
+  readonly loanPrincipalReceivedCents: number;
+  readonly livingExpensesPaidCents: number;
+  readonly debtServicePaidCents: number;
+  readonly newArrearsCents: number;
+  readonly curedArrearsCents: number;
+  readonly endingLivingArrearsCents: number;
+}
+
+export interface SelfMarketRevaluationLineView {
+  readonly instrumentId: string;
+  readonly name: string;
+  readonly openingValueCents: number;
+  readonly returnBps: number;
+  readonly revaluationChangeCents: number;
+  readonly dividendCents: number;
+  readonly closingValueCents: number;
+}
+
+/** Only the recipient's own share or pay; rival shares are never projected. */
+export interface SelfBusinessSettlementView {
+  readonly assetId: string;
+  readonly displayName: string;
+  readonly yourDistributionCents: number;
+  readonly yourWorkPayCents: number;
+  readonly yourWorkUnpaidCents: number;
+  /** Present only for current or former owners of the company's books. */
+  readonly company: {
+    readonly operatingDueCents: number;
+    readonly operatingPaidCents: number;
+    readonly closingOperatingArrearsCents: number;
+    readonly retainedFromSurplusCents: number;
+    readonly closingCashCents: number;
+  } | null;
+}
+
+export interface SelfPropertySettlementView {
+  readonly assetId: string;
+  readonly displayName: string;
+  readonly scheduledRentCents: number;
+  readonly collectedRentCents: number;
+  readonly occupancyBps: number;
+  readonly operatingExpensesCents: number;
+  readonly debtServicePaidCents: number;
+  readonly netCashFlowCents: number;
+  readonly valueChangeCents: number;
+  readonly endingValueCents: number;
+  readonly yourDistributionCents: number;
+}
+
 export interface SelfSettlementView {
+  readonly cashSummary: SelfCashSummaryView;
+  readonly marketRevaluation: readonly SelfMarketRevaluationLineView[];
+  readonly businessSettlements: readonly SelfBusinessSettlementView[];
+  readonly propertySettlements: readonly SelfPropertySettlementView[];
+  readonly livingPayment: {
+    readonly currentDueCents: number;
+    readonly arrearsDueCents: number;
+    readonly currentPaidCents: number;
+    readonly arrearsPaidCents: number;
+    readonly closingArrearsCents: number;
+  };
   readonly workCompensation?: readonly {
     readonly assetId: string;
     readonly dueCents: number;
@@ -727,6 +804,7 @@ export interface SelfSettlementView {
   readonly livingArrearsCents: number;
   readonly loanPayments: readonly {
     readonly loanId: string;
+    readonly displayName: string;
     readonly role:
       | "borrower"
       | "lender"
@@ -753,6 +831,7 @@ export interface ObjectiveEvaluationView {
   readonly checks: readonly {
     readonly id: string;
     readonly label: string;
+    readonly unit: "cents" | "bps" | "count" | "boolean";
     readonly met: boolean;
     readonly actual: number;
     readonly target: number;
@@ -793,6 +872,7 @@ export interface MatchSelfFinancialDetailsView {
   }[];
   readonly properties: readonly {
     readonly id: string;
+    readonly displayName: string;
     readonly ownershipPpm: number;
     readonly marketValueCents: number;
     readonly scheduledQuarterlyRentCents: number;
@@ -803,6 +883,8 @@ export interface MatchSelfFinancialDetailsView {
     readonly objectiveId: string;
     readonly instructionsVersion: string;
     readonly instructions: readonly string[];
+    readonly summary: string;
+    readonly finaleSummary: string;
     readonly targets: Readonly<Record<string, number>>;
   }[];
 }
@@ -877,6 +959,12 @@ export interface MatchEconomicConditionsView {
   readonly baseRateBps: number;
   readonly annualInflationBps: number;
   readonly creditEnvironment: "easy" | "normal" | "tight" | "severe";
+  /** Exact change in the base rate applied by the latest settlement; 0 in Q1. */
+  readonly baseRateChangeBps: number;
+  /** Public activity bucket; never reveals the hidden regime one-to-one. */
+  readonly economicActivity: "strong" | "steady" | "soft" | "weak";
+  /** Latest public market returns by instrument; null before any settlement. */
+  readonly lastMarketReturnsBps: Readonly<Record<string, number>> | null;
 }
 
 export interface MatchPlayerView {

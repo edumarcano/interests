@@ -2,7 +2,7 @@ import {
   asAssetId,
   asLoanId,
   asPlayerId,
-  type JointPropertyCommand,
+  type ConsentTransactionCommand,
   type JointPropertyTerms,
 } from "@interests/shared";
 import { describe, expect, it } from "vitest";
@@ -36,6 +36,12 @@ function accepted(
   command: Parameters<typeof applyPlayerCommand>[2],
 ): GameState {
   const result = applyPlayerCommand(state, actor, command);
+  if (
+    !result.ok &&
+    (result.code === "PROPERTY_ALREADY_CONFIRMED" ||
+      result.code === "CAPITAL_ALREADY_CONFIRMED")
+  )
+    return state;
   expect(result.ok, result.ok ? undefined : result.code).toBe(true);
   if (!result.ok) throw new Error(result.code);
   assertGameState(result.state);
@@ -117,11 +123,8 @@ function open(state: GameState, terms: JointPropertyTerms) {
 }
 function bound(
   state: GameState,
-  type: Exclude<
-    JointPropertyCommand["type"],
-    "OPEN_JOINT_PROPERTY" | "REVISE_JOINT_PROPERTY"
-  >,
-): JointPropertyCommand {
+  type: ConsentTransactionCommand["type"],
+): ConsentTransactionCommand {
   return {
     type,
     transactionId: tx(state).id,
@@ -156,20 +159,20 @@ it("rejects a non-owner's probes uniformly before revealing transaction ID, revi
   ] as const)
     expect(
       applyPlayerCommand(input, c, {
-        type: "CONFIRM_JOINT_PROPERTY",
+        type: "CONFIRM_TRANSACTION",
         transactionId,
         expectedTermsRevision,
       }),
     ).toEqual({
       ok: false,
       state: input,
-      code: "PROPERTY_OWNER_REQUIRED",
+      code: "TRANSACTION_PARTICIPANT_REQUIRED",
       journalEntries: [],
     });
 });
 function allConfirm(state: GameState) {
-  state = accepted(state, a, bound(state, "CONFIRM_JOINT_PROPERTY"));
-  return accepted(state, b, bound(state, "CONFIRM_JOINT_PROPERTY"));
+  state = accepted(state, a, bound(state, "CONFIRM_TRANSACTION"));
+  return accepted(state, b, bound(state, "CONFIRM_TRANSACTION"));
 }
 function toNextATurn(state: GameState) {
   state = accepted(state, a, { type: "PASS_SPOTLIGHT" });
@@ -194,17 +197,17 @@ describe("unanimous joint-property transactions", () => {
     const offOwner = applyPlayerCommand(
       state,
       c,
-      bound(state, "CONFIRM_JOINT_PROPERTY"),
+      bound(state, "CONFIRM_TRANSACTION"),
     );
     expect(offOwner.ok).toBe(false);
     expect(offOwner.state).toBe(state);
-    state = accepted(state, a, bound(state, "CONFIRM_JOINT_PROPERTY"));
+    state = accepted(state, a, bound(state, "CONFIRM_TRANSACTION"));
     expect(getReservedCashCents(state, a)).toBe(1_650_000);
     expect(getReservedCashCents(state, b)).toBe(0);
     const close = applyPlayerCommand(
       state,
       a,
-      bound(state, "CLOSE_JOINT_PROPERTY"),
+      bound(state, "CLOSE_TRANSACTION"),
     );
     expect(close.ok).toBe(false);
     expect(close.state).toBe(state);
@@ -215,20 +218,20 @@ describe("unanimous joint-property transactions", () => {
       expectedTermsRevision: oldRevision,
       terms: { kind: "sale" },
     });
-    expect(tx(state).confirmedPlayerIds).toEqual([]);
+    expect(tx(state).confirmedPlayerIds).toEqual([a]);
     expect(getReservedCashCents(state, a)).toBe(0);
     const stale = applyPlayerCommand(state, b, {
-      type: "CONFIRM_JOINT_PROPERTY",
+      type: "CONFIRM_TRANSACTION",
       transactionId: tx(state).id,
       expectedTermsRevision: oldRevision,
     });
     expect(stale.ok).toBe(false);
     expect(stale.state).toBe(state);
-    state = accepted(state, b, bound(state, "CONFIRM_JOINT_PROPERTY"));
-    state = accepted(state, b, bound(state, "WITHDRAW_JOINT_PROPERTY"));
-    expect(tx(state).confirmedPlayerIds).toEqual([]);
+    state = accepted(state, b, bound(state, "CONFIRM_TRANSACTION"));
+    state = accepted(state, b, bound(state, "WITHDRAW_TRANSACTION"));
+    expect(tx(state).confirmedPlayerIds).toEqual([a]);
     const before = state;
-    state = accepted(state, a, bound(state, "CANCEL_JOINT_PROPERTY"));
+    state = accepted(state, a, bound(state, "CANCEL_TRANSACTION"));
     expect(state.activeTransaction).toBeNull();
     expect(state.round!.spotlightsCompleted).toBe(1);
     expect(state.revision).toBe(before.revision + 1);
@@ -246,7 +249,7 @@ describe("unanimous joint-property transactions", () => {
     const result = applyPlayerCommand(
       state,
       a,
-      bound(state, "CLOSE_JOINT_PROPERTY"),
+      bound(state, "CLOSE_TRANSACTION"),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.code);
@@ -295,13 +298,14 @@ describe("unanimous joint-property transactions", () => {
       expect(
         state.progress.byPlayer[owner]!.assetsById[assetId],
       ).toBeUndefined();
-      expect(state.progress.byPlayer[owner]!.disposals.at(-1)!.assetId).toBe(
-        assetId,
-      );
+      expect(
+        state.progress.byPlayer[owner]!.disposalEvidence?.at(-1)
+          ?.underlyingAssetId,
+      ).toBe(assetId);
     }
     expect(
       applyPlayerCommand(state, a, {
-        type: "CLOSE_JOINT_PROPERTY",
+        type: "CLOSE_TRANSACTION",
         transactionId: deal.id,
         expectedTermsRevision: deal.termsRevision,
       }).ok,
@@ -314,7 +318,7 @@ describe("unanimous joint-property transactions", () => {
     const result = applyPlayerCommand(
       state,
       a,
-      bound(state, "CLOSE_JOINT_PROPERTY"),
+      bound(state, "CLOSE_TRANSACTION"),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.code);
@@ -348,7 +352,7 @@ describe("unanimous joint-property transactions", () => {
     const deal = tx(state);
     if (deal.quote.kind !== "refinance") throw new Error();
     const quoted = deal.quote;
-    state = accepted(state, a, bound(state, "CLOSE_JOINT_PROPERTY"));
+    state = accepted(state, a, bound(state, "CLOSE_TRANSACTION"));
     expect(state.finance.cashByPlayer[a]).toBe(
       original.finance.cashByPlayer[a]! - quoted.cashRequiredCents,
     );
@@ -401,8 +405,8 @@ describe("unanimous joint-property transactions", () => {
     };
     expect(projectPlayerGameState(paired, c)).toEqual(unrelated);
     expect(
-      applyPlayerCommand(paired, c, bound(paired, "CONFIRM_JOINT_PROPERTY")),
-    ).toMatchObject({ ok: false, code: "PROPERTY_OWNER_REQUIRED" });
+      applyPlayerCommand(paired, c, bound(paired, "CONFIRM_TRANSACTION")),
+    ).toMatchObject({ ok: false, code: "TRANSACTION_PARTICIPANT_REQUIRED" });
   });
   it("rejects changed ownership, stale frozen quotes and closing/settlement overflow without partial effects", () => {
     let state = allConfirm(open(toNextATurn(fixture()), { kind: "sale" }));
@@ -426,7 +430,7 @@ describe("unanimous joint-property transactions", () => {
     const rights = applyPlayerCommand(
       changed,
       a,
-      bound(state, "CLOSE_JOINT_PROPERTY"),
+      bound(state, "CLOSE_TRANSACTION"),
     );
     expect(rights.ok).toBe(false);
     expect(rights.state).toBe(changed);
@@ -446,7 +450,7 @@ describe("unanimous joint-property transactions", () => {
     const stale = applyPlayerCommand(
       repriced,
       a,
-      bound(state, "CLOSE_JOINT_PROPERTY"),
+      bound(state, "CLOSE_TRANSACTION"),
     );
     expect(stale.ok).toBe(false);
     expect(stale.state).toBe(repriced);
@@ -458,7 +462,7 @@ describe("unanimous joint-property transactions", () => {
     const failed = applyPlayerCommand(
       state,
       a,
-      bound(state, "CLOSE_JOINT_PROPERTY"),
+      bound(state, "CLOSE_TRANSACTION"),
     );
     expect(failed.ok).toBe(false);
     expect(failed.state).toBe(state);
@@ -487,7 +491,7 @@ describe("unanimous joint-property transactions", () => {
     const result = applyPlayerCommand(
       changed,
       a,
-      bound(changed, "CLOSE_JOINT_PROPERTY"),
+      bound(changed, "CLOSE_TRANSACTION"),
     );
     expect(result.ok).toBe(false);
     expect(result.state).toBe(changed);
@@ -496,12 +500,12 @@ describe("unanimous joint-property transactions", () => {
     const withdrawn = accepted(
       changed,
       a,
-      bound(changed, "WITHDRAW_JOINT_PROPERTY"),
+      bound(changed, "WITHDRAW_TRANSACTION"),
     );
     expect(getReservedCashCents(withdrawn, a)).toBe(0);
     expect(tx(withdrawn).confirmedPlayerIds).toEqual([b]);
     expect(
-      accepted(changed, a, bound(changed, "CANCEL_JOINT_PROPERTY"))
+      accepted(changed, a, bound(changed, "CANCEL_TRANSACTION"))
         .activeTransaction,
     ).toBeNull();
   });

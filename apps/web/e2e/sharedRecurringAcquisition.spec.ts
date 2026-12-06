@@ -109,9 +109,7 @@ for (const route of ["bank-equity", "bank-player-loan"] as const) {
       expect(
         (await view(partner)).sharedRecurringAcquisition?.quote,
       ).not.toHaveProperty("personalReserveCents");
-      await hostPanel
-        .getByRole("button", { name: "Confirm shared purchase", exact: true })
-        .click();
+      await expect(hostPanel).toContainText("Confirmed (initiator).");
       await expect(
         hostPanel.getByRole("button", {
           name: "Close shared purchase",

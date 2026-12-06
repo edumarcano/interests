@@ -19,6 +19,12 @@ const players = ["one", "two", "three", "four"].map(asPlayerId);
 
 function send(state: GameState, actor: PlayerId, command: WirePlayerCommand) {
   const outcome = applyPlayerCommand(state, actor, command);
+  if (
+    !outcome.ok &&
+    (outcome.code === "CAPITAL_ALREADY_CONFIRMED" ||
+      outcome.code === "PROPERTY_ALREADY_CONFIRMED")
+  )
+    return { ok: true as const, state, journalEntries: [] as const };
   if (!outcome.ok) throw new Error(outcome.code);
   return outcome;
 }
@@ -101,11 +107,11 @@ function sellStake(
   const terms = binding(current);
   for (const participant of [seller, buyer])
     current = send(current, participant, {
-      type: "CONFIRM_BUSINESS_CAPITAL",
+      type: "CONFIRM_TRANSACTION",
       ...terms,
     }).state;
   const closed = send(current, seller, {
-    type: "CLOSE_BUSINESS_CAPITAL",
+    type: "CLOSE_TRANSACTION",
     ...terms,
   }).state;
   assertGameState(closed);
@@ -161,11 +167,11 @@ describe("business capital lifecycle", () => {
     const issue = binding(current);
     for (const participant of [owner, buyer, second])
       current = send(current, participant, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...issue,
       }).state;
     current = send(current, owner, {
-      type: "CLOSE_BUSINESS_CAPITAL",
+      type: "CLOSE_TRANSACTION",
       ...issue,
     }).state;
     const q2 = advanceToOwner(current, 2);
@@ -197,11 +203,11 @@ describe("business capital lifecycle", () => {
     const closing = binding(exit);
     for (const participant of [owner, buyer])
       exit = send(exit, participant, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...closing,
       }).state;
     const sold = send(exit, owner, {
-      type: "CLOSE_BUSINESS_CAPITAL",
+      type: "CLOSE_TRANSACTION",
       ...closing,
     });
     expect(sold.state.finance.assetsById[asset.id]).toMatchObject({
@@ -332,19 +338,19 @@ describe("business capital lifecycle", () => {
     current = send(current, owner, choose(1, second)).state;
     expect(
       applyPlayerCommand(current, rival, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...stale,
       }),
     ).toMatchObject({ ok: false, code: "STALE_TERMS_REVISION" });
     const exact = binding(current);
     for (const participant of [owner, rival, second])
       current = send(current, participant, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...exact,
       }).state;
     expect(getReservedCashCents(current, second)).toBe(110_000);
     const closed = send(current, owner, {
-      type: "CLOSE_BUSINESS_CAPITAL",
+      type: "CLOSE_TRANSACTION",
       ...exact,
     });
     expect(closed.state.finance.assetsById[asset.id]).toMatchObject({
@@ -429,7 +435,7 @@ describe("business capital lifecycle", () => {
     ).toHaveLength(3);
     expect(
       applyPlayerCommand(draft, owner, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...originalBinding,
       }),
     ).toMatchObject({ ok: false, code: "FINANCING_NOT_READY" });
@@ -447,14 +453,14 @@ describe("business capital lifecycle", () => {
     }).state;
     expect(
       applyPlayerCommand(draft, rival, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...originalBinding,
       }),
     ).toMatchObject({ ok: false, code: "STALE_TERMS_REVISION" });
     const currentBinding = binding(draft);
     for (const player of [buyer, second, rival, owner])
       draft = send(draft, player, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...currentBinding,
       }).state;
     expect(getReservedCashCents(draft, buyer)).toBe(520_000);
@@ -462,7 +468,7 @@ describe("business capital lifecycle", () => {
       projectPlayerGameState(draft, second).businessLoanInvitation?.confirmed,
     ).toBe(true);
     const posted = send(draft, owner, {
-      type: "CLOSE_BUSINESS_CAPITAL",
+      type: "CLOSE_TRANSACTION",
       ...currentBinding,
     });
     const funded = Object.values(posted.state.finance.loansById).filter(
@@ -582,7 +588,7 @@ describe("business capital lifecycle", () => {
     });
     expect(
       applyPlayerCommand(offered, owner, {
-        type: "CLOSE_BUSINESS_CAPITAL",
+        type: "CLOSE_TRANSACTION",
         ...binding(offered),
       }),
     ).toEqual({
@@ -609,7 +615,7 @@ describe("business capital lifecycle", () => {
     expect(getReservedCashCents(active, buyer)).toBe(0);
     const v1 = binding(active);
     active = send(active, buyer, {
-      type: "CONFIRM_BUSINESS_CAPITAL",
+      type: "CONFIRM_TRANSACTION",
       ...v1,
     }).state;
     expect(getReservedCashCents(active, buyer)).toBe(1_020_000);
@@ -626,7 +632,7 @@ describe("business capital lifecycle", () => {
     expect(getReservedCashCents(active, buyer)).toBe(0);
     expect(
       applyPlayerCommand(active, buyer, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...v1,
       }),
     ).toEqual({
@@ -638,28 +644,28 @@ describe("business capital lifecycle", () => {
     const v2 = binding(active);
     expect(
       applyPlayerCommand(active, owner, {
-        type: "CLOSE_BUSINESS_CAPITAL",
+        type: "CLOSE_TRANSACTION",
         ...v2,
       }),
     ).toMatchObject({ ok: false, code: "CAPITAL_CONFIRMATIONS_REQUIRED" });
     expect(
       applyPlayerCommand(active, rival, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...v2,
       }),
-    ).toMatchObject({ ok: false, code: "CAPITAL_PARTICIPANT_REQUIRED" });
+    ).toMatchObject({ ok: false, code: "TRANSACTION_PARTICIPANT_REQUIRED" });
     active = send(active, buyer, {
-      type: "CONFIRM_BUSINESS_CAPITAL",
+      type: "CONFIRM_TRANSACTION",
       ...v2,
     }).state;
     active = send(active, owner, {
-      type: "CONFIRM_BUSINESS_CAPITAL",
+      type: "CONFIRM_TRANSACTION",
       ...v2,
     }).state;
     const rehydrated = JSON.parse(JSON.stringify(active)) as GameState;
     assertGameState(rehydrated);
     const close = send(rehydrated, owner, {
-      type: "CLOSE_BUSINESS_CAPITAL",
+      type: "CLOSE_TRANSACTION",
       ...v2,
     });
     expect(close.state.revision).toBe(active.revision + 1);
@@ -672,7 +678,7 @@ describe("business capital lifecycle", () => {
     ).toEqual([900_000, 18_000, 27_000]);
     expect(
       applyPlayerCommand(close.state, owner, {
-        type: "CLOSE_BUSINESS_CAPITAL",
+        type: "CLOSE_TRANSACTION",
         ...v2,
       }),
     ).toMatchObject({
@@ -705,24 +711,24 @@ describe("business capital lifecycle", () => {
     const args = binding(active);
     for (const player of [buyer, second, owner])
       active = send(active, player, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...args,
       }).state;
     expect(getReservedCashCents(active, buyer)).toBe(20_000);
     expect(getReservedCashCents(active, second)).toBe(30_000);
     active = send(active, second, {
-      type: "WITHDRAW_BUSINESS_CAPITAL",
+      type: "WITHDRAW_TRANSACTION",
       ...args,
     }).state;
     expect(getReservedCashCents(active, second)).toBe(0);
     expect(
       applyPlayerCommand(active, owner, {
-        type: "CLOSE_BUSINESS_CAPITAL",
+        type: "CLOSE_TRANSACTION",
         ...args,
       }),
     ).toMatchObject({ ok: false, code: "CAPITAL_CONFIRMATIONS_REQUIRED" });
     const cancel = {
-      type: "CANCEL_ACTIVE_TRANSACTION",
+      type: "CANCEL_TRANSACTION",
       transactionId: args.transactionId,
     } as const;
     expect(applyPlayerCommand(active, buyer, cancel)).toMatchObject({
@@ -775,10 +781,10 @@ describe("business capital lifecycle", () => {
     const args = binding(confirmed);
     for (const player of [owner, buyer, second])
       confirmed = send(confirmed, player, {
-        type: "CONFIRM_BUSINESS_CAPITAL",
+        type: "CONFIRM_TRANSACTION",
         ...args,
       }).state;
-    const close = { type: "CLOSE_BUSINESS_CAPITAL", ...args } as const;
+    const close = { type: "CLOSE_TRANSACTION", ...args } as const;
     const exhausted = {
       ...confirmed,
       counters: { ...confirmed.counters, settlement: Number.MAX_SAFE_INTEGER },
@@ -964,6 +970,111 @@ describe("encumbered whole-company transfers", () => {
   });
 });
 
+describe("initiator auto-confirm", () => {
+  it("records the initiator when confirmable, restores them after financing changes, and lets them withdraw", () => {
+    const { state, owner, asset, buyer, second } = start();
+    const sale = send(state, owner, {
+      type: "OPEN_BUSINESS_CAPITAL",
+      assetId: asset.id,
+      terms: {
+        kind: "secondary-stake-sale",
+        sellerPlayerId: owner,
+        buyerPlayerId: buyer,
+        ownershipPpm: 250_000,
+        priceCents: 100_000,
+      },
+    }).state;
+    const opened = sale.activeTransaction;
+    if (opened?.kind !== "business-capital") throw new Error("Missing sale");
+    expect(opened.confirmedPlayerIds).toEqual([owner]);
+    expect(getReservedCashCents(sale, owner)).toBe(0);
+    expect(getReservedCashCents(sale, buyer)).toBe(0);
+    const binding = {
+      transactionId: opened.id,
+      expectedTermsRevision: opened.termsRevision,
+    };
+    const withBuyer = send(sale, buyer, {
+      type: "CONFIRM_TRANSACTION",
+      ...binding,
+    }).state;
+    expect(getReservedCashCents(withBuyer, buyer)).toBe(102_000);
+    const withdrawn = send(withBuyer, owner, {
+      type: "WITHDRAW_TRANSACTION",
+      ...binding,
+    }).state;
+    const afterWithdraw = withdrawn.activeTransaction;
+    if (afterWithdraw?.kind !== "business-capital")
+      throw new Error("Missing withdrawal");
+    expect(afterWithdraw.confirmedPlayerIds).toEqual([buyer]);
+    const restored = send(withdrawn, owner, {
+      type: "CONFIRM_TRANSACTION",
+      ...binding,
+    }).state;
+    const afterRestore = restored.activeTransaction;
+    if (afterRestore?.kind !== "business-capital")
+      throw new Error("Missing restored confirmation");
+    expect(afterRestore.confirmedPlayerIds).toEqual([buyer, owner]);
+
+    const financed = send(state, owner, {
+      type: "OPEN_BUSINESS_CAPITAL",
+      assetId: asset.id,
+      terms: {
+        kind: "secondary-stake-sale",
+        sellerPlayerId: owner,
+        buyerPlayerId: buyer,
+        ownershipPpm: 250_000,
+        priceCents: 100_000,
+        loanRequests: [{ principalCents: 50_000, invitedLenderId: second }],
+      },
+    }).state;
+    const pending = financed.activeTransaction;
+    if (pending?.kind !== "business-capital")
+      throw new Error("Missing financed sale");
+    expect(pending.confirmedPlayerIds).toEqual([]);
+    const offered = send(financed, second, {
+      type: "OFFER_BUSINESS_LOAN",
+      transactionId: pending.id,
+      expectedTermsRevision: pending.termsRevision,
+      slot: 0,
+      annualRateBps: 500,
+      termQuarters: 4,
+    }).state;
+    const stillPending = offered.activeTransaction;
+    if (stillPending?.kind !== "business-capital")
+      throw new Error("Missing offer");
+    expect(stillPending.confirmedPlayerIds).toEqual([]);
+    expect(stillPending.termsRevision).toBe(pending.termsRevision);
+    const selected = send(offered, buyer, {
+      type: "SELECT_BUSINESS_LOAN",
+      transactionId: pending.id,
+      expectedTermsRevision: pending.termsRevision,
+      slot: 0,
+      lenderPlayerId: second,
+    }).state;
+    const chosen = selected.activeTransaction;
+    if (chosen?.kind !== "business-capital")
+      throw new Error("Missing selection");
+    expect(chosen.termsRevision).toBe(pending.termsRevision + 1);
+    expect(chosen.confirmedPlayerIds).toEqual([owner]);
+    expect(getReservedCashCents(selected, buyer)).toBe(0);
+    expect(getReservedCashCents(selected, second)).toBe(50_000);
+    const dropped = send(selected, second, {
+      type: "WITHDRAW_BUSINESS_LOAN",
+      transactionId: chosen.id,
+      expectedTermsRevision: chosen.termsRevision,
+      slot: 0,
+      lenderPlayerId: second,
+    }).state;
+    const cleared = dropped.activeTransaction;
+    if (cleared?.kind !== "business-capital")
+      throw new Error("Missing withdrawal");
+    expect(cleared.confirmedPlayerIds).toEqual([]);
+    expect(cleared.termsRevision).toBe(chosen.termsRevision + 1);
+    expect(getReservedCashCents(dropped, owner)).toBe(0);
+    expect(getReservedCashCents(dropped, second)).toBe(0);
+  });
+});
+
 describe("active transaction probing", () => {
   it("gives an unrelated player one rejection per command family regardless of transaction ID, kind or revision", () => {
     const { state, owner, asset, buyer, rival } = start();
@@ -991,21 +1102,20 @@ describe("active transaction probing", () => {
       [capital, live.transactionId, live.expectedTermsRevision + 1],
       [auction, auction.activeTransaction!.id, 1],
     ];
-    for (const [type, code] of [
-      ["CONFIRM_BUSINESS_CAPITAL", "CAPITAL_PARTICIPANT_REQUIRED"],
-      ["CONFIRM_JOINT_PROPERTY", "PROPERTY_OWNER_REQUIRED"],
-      ["CONFIRM_PROPERTY_ACQUISITION", "PROPERTY_OWNER_REQUIRED"],
-      ["CONFIRM_SHARED_RECURRING_ACQUISITION", "PROPERTY_OWNER_REQUIRED"],
-    ] as const)
-      for (const [input, transactionId, expectedTermsRevision] of probes)
-        expect(
-          applyPlayerCommand(input, rival, {
-            type,
-            transactionId,
-            expectedTermsRevision,
-          } as WirePlayerCommand),
-          `${type} ${transactionId}@${expectedTermsRevision}`,
-        ).toEqual({ ok: false, state: input, code, journalEntries: [] });
+    for (const [input, transactionId, expectedTermsRevision] of probes)
+      expect(
+        applyPlayerCommand(input, rival, {
+          type: "CONFIRM_TRANSACTION",
+          transactionId,
+          expectedTermsRevision,
+        }),
+        `CONFIRM_TRANSACTION ${transactionId}@${expectedTermsRevision}`,
+      ).toEqual({
+        ok: false,
+        state: input,
+        code: "TRANSACTION_PARTICIPANT_REQUIRED",
+        journalEntries: [],
+      });
   });
 });
 
@@ -1102,9 +1212,10 @@ describe("sealed stake auction", () => {
       before.assetsById[asset.id]!.costCents -
       after.assetsById[asset.id]!.costCents;
     expect(removedCost).toBeGreaterThan(0);
-    expect(after.realizedGainsCents - before.realizedGainsCents).toBe(
-      120_000 - 3_600 - removedCost,
-    );
+    const sale = after.disposalEvidence?.at(-1);
+    expect(sale?.proceedsCents).toBe(120_000);
+    expect(sale?.saleFeesCents).toBe(3_600);
+    expect(sale?.acquisitionBasisCents).toBe(removedCost);
   });
 
   it("rejects a bid without fee cash and lets only the listing owner cancel and release the reserves", () => {
@@ -1137,7 +1248,7 @@ describe("sealed stake auction", () => {
       bidCents: 100_000,
     }).state;
     const cancel = {
-      type: "CANCEL_ACTIVE_TRANSACTION",
+      type: "CANCEL_TRANSACTION",
       transactionId: tx.id,
     } as const;
     expect(applyPlayerCommand(active, second, cancel)).toMatchObject({

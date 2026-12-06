@@ -125,6 +125,9 @@ describe("ordinary objective-neutral recurring generation", () => {
       recurringCandidateWeights(state, player).find(
         (candidate) => candidate.template.id === templateId,
       )!.weight;
+    const template = recurringCandidateWeights(initial, player).find(
+      (candidate) => candidate.template.category !== "career",
+    )!.template;
     const base = {
       ...initial,
       content: {
@@ -137,11 +140,11 @@ describe("ordinary objective-neutral recurring generation", () => {
     };
     const focused = applyPlayerCommand(base, player, {
       type: "SET_FOCUS",
-      focus: "career",
+      focus: template.category,
     });
     if (!focused.ok) throw new Error(focused.code);
-    expect(weight(focused.state, "career-review")).toBe(
-      weight(base, "career-review") * 3,
+    expect(weight(focused.state, template.id)).toBe(
+      weight(base, template.id) * 3,
     );
     const repeated = {
       ...focused.state,
@@ -149,12 +152,12 @@ describe("ordinary objective-neutral recurring generation", () => {
         ...focused.state.content,
         recentCategoriesByPlayer: {
           ...focused.state.content.recentCategoriesByPlayer,
-          [player]: ["career" as const],
+          [player]: [template.category],
         },
       },
     };
-    expect(weight(repeated, "career-review")).toBe(
-      weight(focused.state, "career-review") / 2,
+    expect(weight(repeated, template.id)).toBe(
+      weight(focused.state, template.id) / 2,
     );
     const rich = {
       ...base,
@@ -172,50 +175,80 @@ describe("ordinary objective-neutral recurring generation", () => {
     expect(focused.state.content).toEqual(base.content);
     expect(focused.state.random).toEqual(base.random);
   });
-  it("doubles ownership-relevant market weighting without reading rivals' private resources", () => {
-    const initial = ready();
-    const player = players.find((id) =>
-      Object.values(initial.finance.publicMarketsByPlayer[id]!).some(
-        (value) => value > 0,
-      ),
-    )!;
-    const base = {
-      ...initial,
-      content: {
-        ...initial.content,
-        recentCategoriesByPlayer: {
-          ...initial.content.recentCategoriesByPlayer,
-          [player]: [],
-        },
-      },
-    };
-    const noHoldings = {
-      ...base,
-      finance: {
-        ...base.finance,
-        publicMarketsByPlayer: {
-          ...base.finance.publicMarketsByPlayer,
-          [player]: {
-            "broad-market-fund": cents(0),
-            "growth-fund": cents(0),
-            "income-defensive-fund": cents(0),
+  it("doubles ownership-relevant weighting without reading rivals' private resources", () => {
+    let checked = false;
+    for (let seed = 0; seed < 30 && !checked; seed++) {
+      const initial = ready(game(`ownership-${seed}`));
+      for (const player of players) {
+        const ownedBusiness = Object.values(initial.finance.assetsById).some(
+          (asset) =>
+            asset.kind === "business" &&
+            (asset.ownershipByPlayerPpm[player] ?? 0) > 0,
+        );
+        if (!ownedBusiness) continue;
+        const base = {
+          ...initial,
+          content: {
+            ...initial.content,
+            recentCategoriesByPlayer: {
+              ...initial.content.recentCategoriesByPlayer,
+              [player]: [],
+            },
           },
-        },
-      },
-    };
-    const owned = recurringCandidateWeights(base, player).find(
-      (candidate) => candidate.template.id === "fund-allocation",
-    )!;
-    const unowned = recurringCandidateWeights(noHoldings, player).find(
-      (candidate) => candidate.template.id === "fund-allocation",
-    )!;
-    expect(owned.weight).toBe(unowned.weight * 2);
+        };
+        const rivalsChanged = {
+          ...base,
+          finance: {
+            ...base.finance,
+            cashByPlayer: {
+              ...base.finance.cashByPlayer,
+              ...Object.fromEntries(
+                players
+                  .filter((id) => id !== player)
+                  .map((id) => [id, cents(1)]),
+              ),
+            },
+          },
+        };
+        const owned = recurringCandidateWeights(base, player);
+        expect(recurringCandidateWeights(rivalsChanged, player)).toEqual(owned);
+        const unownedAssets = Object.fromEntries(
+          Object.entries(base.finance.assetsById).filter(
+            ([, asset]) =>
+              asset.kind !== "business" ||
+              (asset.ownershipByPlayerPpm[player] ?? 0) === 0,
+          ),
+        );
+        const unowned = recurringCandidateWeights(
+          {
+            ...base,
+            finance: { ...base.finance, assetsById: unownedAssets },
+          },
+          player,
+        );
+        const candidate = owned.find(
+          (item) =>
+            item.template.category === "business" &&
+            item.template.action === "npc-business-purchase",
+        );
+        if (!candidate) continue;
+        expect(
+          unowned.find((item) => item.template.id === candidate.template.id)!
+            .weight * 2,
+        ).toBe(candidate.weight);
+        checked = true;
+        break;
+      }
+    }
+    expect(checked).toBe(true);
   });
-  it("hard-filters unavailable ownership/cash and keeps quick choices the majority", () => {
+  it("draws only external opportunities and falls back to reviews only when none qualifies", () => {
     const initial = ready();
     for (const player of players) {
       const candidates = recurringCandidateWeights(initial, player);
-      for (const candidate of candidates)
+      expect(candidates.length).toBeGreaterThan(0);
+      for (const candidate of candidates) {
+        expect(candidate.template.fallbackOnly).toBeUndefined();
         expect(
           initial.finance.cashByPlayer[player]! >=
             candidate.template.minimumCashCents ||
@@ -223,15 +256,21 @@ describe("ordinary objective-neutral recurring generation", () => {
               candidate.template.action,
             ),
         ).toBe(true);
-      const quick = candidates
-        .filter((candidate) => candidate.template.intensity === "quick")
-        .reduce((total, candidate) => total + candidate.weight, 0);
-      expect(quick).toBeGreaterThan(
-        candidates
-          .filter((candidate) => candidate.template.intensity !== "quick")
-          .reduce((total, candidate) => total + candidate.weight, 0),
-      );
+      }
     }
+    const player = players[0]!;
+    const broke = {
+      ...initial,
+      finance: {
+        ...initial.finance,
+        assetsById: {},
+        loansById: {},
+        cashByPlayer: { ...initial.finance.cashByPlayer, [player]: cents(0) },
+      },
+    };
+    const fallback = recurringCandidateWeights(broke, player);
+    expect(fallback.length).toBeGreaterThan(0);
+    expect(fallback.every((item) => item.template.fallbackOnly)).toBe(true);
   });
   it("keeps the property discovery reserve payable by the lead, including when equity is plausible", () => {
     const base = ready();

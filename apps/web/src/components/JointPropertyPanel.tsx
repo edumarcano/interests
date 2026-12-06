@@ -1,5 +1,6 @@
 import type {
   CommandAckResult,
+  ConsentTransactionCommand,
   JointPropertyCommand,
   JointPropertyTerms,
   MatchPlayerView,
@@ -49,7 +50,9 @@ export function JointPropertyPanel({
   if (!tx && (!active || busy || !shared.length)) return null;
   const name = (id: string) =>
     match.players.find((player) => player.playerId === id)?.nickname ?? "Owner";
-  async function send(command: JointPropertyCommand) {
+  async function send(
+    command: JointPropertyCommand | ConsentTransactionCommand,
+  ) {
     setPending(true);
     setError(null);
     try {
@@ -64,12 +67,8 @@ export function JointPropertyPanel({
     }
   }
   const bound = (
-    type:
-      | "CONFIRM_JOINT_PROPERTY"
-      | "WITHDRAW_JOINT_PROPERTY"
-      | "CLOSE_JOINT_PROPERTY"
-      | "CANCEL_JOINT_PROPERTY",
-  ): JointPropertyCommand => ({
+    type: ConsentTransactionCommand["type"],
+  ): ConsentTransactionCommand => ({
     type,
     transactionId: tx!.id,
     expectedTermsRevision: tx!.termsRevision,
@@ -170,7 +169,9 @@ export function JointPropertyPanel({
                 {name(id)} (
                 {formatOwnershipPpm(tx.ownershipByPlayerPpm[id] ?? 0)}):{" "}
                 {tx.confirmedPlayerIds.includes(id)
-                  ? "confirmed"
+                  ? id === tx.initiatorPlayerId
+                    ? "confirmed (initiator)"
+                    : "confirmed"
                   : "awaiting confirmation"}
               </li>
             ))}
@@ -184,14 +185,16 @@ export function JointPropertyPanel({
                 send(
                   bound(
                     tx.confirmedPlayerIds.includes(self)
-                      ? "WITHDRAW_JOINT_PROPERTY"
-                      : "CONFIRM_JOINT_PROPERTY",
+                      ? "WITHDRAW_TRANSACTION"
+                      : "CONFIRM_TRANSACTION",
                   ),
                 )
               }
             >
               {tx.confirmedPlayerIds.includes(self)
-                ? "Withdraw property confirmation"
+                ? tx.initiatorPlayerId === self
+                  ? "Withdraw confirmation"
+                  : "Withdraw property confirmation"
                 : "Confirm exact property terms"}
             </button>
             {tx.initiatorPlayerId === self && (
@@ -205,7 +208,7 @@ export function JointPropertyPanel({
                       tx.confirmedPlayerIds.includes(id),
                     )
                   }
-                  onClick={() => send(bound("CLOSE_JOINT_PROPERTY"))}
+                  onClick={() => send(bound("CLOSE_TRANSACTION"))}
                 >
                   Close shared property agreement
                 </button>
@@ -213,7 +216,7 @@ export function JointPropertyPanel({
                   className="btn-secondary"
                   type="button"
                   disabled={blocked}
-                  onClick={() => send(bound("CANCEL_JOINT_PROPERTY"))}
+                  onClick={() => send(bound("CANCEL_TRANSACTION"))}
                 >
                   Cancel shared property agreement
                 </button>
