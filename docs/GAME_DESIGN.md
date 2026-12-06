@@ -8,7 +8,7 @@ Agreed game systems, prototype financial rules, and implementation handoff.
 >
 > **Date:** December 6, 2026
 >
-> **Status:** Financial foundation implemented; full M7 policies approved, activation pending
+> **Status:** M7 completion policies active; M8 v0.6 rebalanced rules pending merge and human playtesting
 
 ### Purpose
 
@@ -313,7 +313,7 @@ V1 should favor reusable templates rather than hundreds of bespoke code paths. A
 | Consent | Every binding contribution/consent uses the same terms revision; changed terms invalidate affected acceptances. No recursive borrowing chains. |
 | Availability | Larger-deal weights rise from Q9. Draws are real external opportunities only (acquisitions, lending, exits); persistent Career, Public Markets, Business and Property panels stay available on screen. Passive review cards appear only as a deterministic safety fallback when no external template qualifies. Cover every objective route and useful trade-off rather than require 60-80 templates. |
 
-Targeted/open offers and scarce public bids remain within one active transaction. Primary equity puts cash into the company; secondary sales pay the owner. No human refusal may block every route. Remove the M6 Q1 free-company fixture from ordinary finished Standard setup; retain it as an explicitly named diagnostic scenario. Production generation must never grant one seat that demonstration windfall.
+Targeted/open offers and scarce public bids remain within one active transaction. Primary equity puts cash into the company; secondary sales pay the owner. No human refusal may block every route. Remove the M6 Q1 free-company fixture from ordinary finished Standard setup. The Q1 diagnostic fixture was retired in M8 (`ARCH-048` M8 retirement addendum). Production generation must never grant one seat that demonstration windfall.
 
 **Shared asset decisions:** All current owners must confirm the same terms before spending company reserves on expansion, or selling, refinancing, or renovating a jointly owned property. A sole owner can act directly, subject to the usual closing rules.
 
