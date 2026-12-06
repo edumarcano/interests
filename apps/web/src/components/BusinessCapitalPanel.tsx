@@ -13,6 +13,7 @@ import {
   parseDollarsToCents,
   parsePercentToPpm,
 } from "../format";
+import { ConsentActionBar, canOfferDealFinale } from "./ConsentActionBar";
 import { type FundingDraft, FundingSlotEditor } from "./FundingSlotEditor";
 
 interface Props {
@@ -367,58 +368,60 @@ export function BusinessCapitalPanel({
                 : "You confirmed these terms."
               : "You have not confirmed."}
           </p>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={disabled || tx.readyToConfirm === false}
-            onClick={() =>
+          <ConsentActionBar
+            confirmed={confirmed}
+            isInitiator={tx.initiatorPlayerId === ownId}
+            disabled={disabled}
+            canConfirm={tx.readyToConfirm !== false}
+            canClose={canClose}
+            labels={{
+              confirm: "Confirm these terms",
+              withdraw: "Withdraw confirmation",
+              close: "Close business deal",
+              cancel: "Cancel business deal",
+            }}
+            onConfirm={() =>
+              void send({ type: "CONFIRM_TRANSACTION", ...binding })
+            }
+            onWithdraw={() =>
+              void send({ type: "WITHDRAW_TRANSACTION", ...binding })
+            }
+            onClose={() => void send({ type: "CLOSE_TRANSACTION", ...binding })}
+            onCancel={() =>
               void send({
-                type: confirmed
-                  ? "WITHDRAW_TRANSACTION"
-                  : "CONFIRM_TRANSACTION",
-                ...binding,
+                type: "CANCEL_TRANSACTION",
+                transactionId: tx.id,
               })
             }
+            onCloseAsFinale={
+              canOfferDealFinale(
+                match.self,
+                tx.terms.kind === "company-expansion"
+                  ? ["founder", "deal-maker"]
+                  : tx.terms.kind === "secondary-stake-sale" &&
+                      tx.terms.sellerPlayerId === match.self.playerId
+                    ? ["deal-maker"]
+                    : [],
+              )
+                ? () =>
+                    void send({
+                      type: "PURSUE_FINALE",
+                      action: { type: "CLOSE_TRANSACTION", ...binding },
+                    })
+                : undefined
+            }
           >
-            {confirmed ? "Withdraw confirmation" : "Confirm these terms"}
-          </button>
-          {tx.initiatorPlayerId === ownId && (
-            <>
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={disabled || !canClose}
-                onClick={() =>
-                  void send({ type: "CLOSE_TRANSACTION", ...binding })
-                }
-              >
-                Close business deal
-              </button>
+            {!draft && (
               <button
                 type="button"
                 className="btn-secondary"
                 disabled={disabled}
-                onClick={() =>
-                  void send({
-                    type: "CANCEL_TRANSACTION",
-                    transactionId: tx.id,
-                  })
-                }
+                onClick={() => startDraft(tx.assetId, tx.terms.kind)}
               >
-                Cancel business deal
+                Revise terms
               </button>
-              {!draft && (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  disabled={disabled}
-                  onClick={() => startDraft(tx.assetId, tx.terms.kind)}
-                >
-                  Revise terms
-                </button>
-              )}
-            </>
-          )}
+            )}
+          </ConsentActionBar>
         </div>
       )}
       {!tx &&
@@ -426,7 +429,7 @@ export function BusinessCapitalPanel({
         companies.map((asset) => (
           <div key={asset.id}>
             <p>
-              Business {asset.id} · {formatOwnershipPpm(asset.ownershipPpm)}{" "}
+              {asset.displayName} · {formatOwnershipPpm(asset.ownershipPpm)}{" "}
               owned
             </p>
             <button

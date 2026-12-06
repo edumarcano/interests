@@ -173,10 +173,6 @@ Reproduce the telemetry with `pnpm --filter @interests/simulation simulate -- --
 PR-M8-6 extends the canonical settlement outcome and the recipient projections so the mobile player view can render a truthful Last Quarter Receipt without client-side finance. The outcome now holds per-player cash summaries that reconcile to the journal, per-instrument market revaluation lines and per-property settlement rows. Each player sees only their own lines. Public economic conditions add the base-rate change, a bucketed economic-activity readout and the last market returns, and still never expose the hidden regime. Objective checks carry display units, assets and loans carry human names, pending business expansions are visible, and objective summaries are split into build and finale text. Compatibility is engine `0.0.20`, shared `0.0.21`, rules `0.0.14`, and persistence `0.0.17`.
 
 
-## M8 legacy transaction retirement
-
-The M6 `cash-business-purchase` transaction machine and `q1-business-diagnostic` setup are retired. Ordinary matches, server recovery, and finance acceptance use Standard V1 recurring cards and the active M7 consent transactions. Shared active-transaction cancellation remains available to those machines. Compatibility is engine `0.0.18`, shared `0.0.19`, rules `0.0.13`, and persistence `0.0.15`.
-
 ## M7 completion and M8 handoff
 
 M7 acceptance covers ordinary reachability for all eight objectives, a four-client winner with durable public results, an ordinary Q32 draw, and the financial, privacy, consent and restart regressions recorded above. Synthetic boundaries remain labeled. Keep this deterministic coverage and the current family/LAN evidence as regression protection.

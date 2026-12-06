@@ -28,9 +28,11 @@ import { LobbyView } from "../src/components/LobbyView.js";
 import { MatchView } from "../src/components/MatchView.js";
 import { ObjectiveSelection } from "../src/components/ObjectiveSelection.js";
 import { PauseBanner } from "../src/components/PauseBanner.js";
+import { PlayerStickyHeader } from "../src/components/PlayerStickyHeader.js";
 import { RecoveryCodeModal } from "../src/components/RecoveryCodeModal.js";
 import { ReplacedScreen } from "../src/components/ReplacedScreen.js";
 import { RoundStartView } from "../src/components/RoundStartView.js";
+import { SpotlightOrderPanel } from "../src/components/SpotlightOrderPanel.js";
 import { SpotlightView } from "../src/components/SpotlightView.js";
 
 beforeEach(() => {
@@ -495,17 +497,20 @@ describe("TASK Section 30: Client Verification Checklist", () => {
   // 11. Round start view displays current quarter (Q1) and spotlight turn order
   it("11. Round start view displays current quarter (Q1) and spotlight turn order", () => {
     render(
-      <RoundStartView
-        match={mockRoundStartMatch}
-        isHost={true}
-        isPaused={false}
-        onSendCommand={async () => ({
-          ok: true,
-          commandId: "c1",
-          outcome: "ACCEPTED",
-          revision: 5,
-        })}
-      />,
+      <>
+        <RoundStartView
+          match={mockRoundStartMatch}
+          isHost={true}
+          isPaused={false}
+          onSendCommand={async () => ({
+            ok: true,
+            commandId: "c1",
+            outcome: "ACCEPTED",
+            revision: 5,
+          })}
+        />
+        <SpotlightOrderPanel match={mockRoundStartMatch} />
+      </>,
     );
 
     expect(screen.getByTestId("quarter-heading").textContent).toBe("Quarter 1");
@@ -589,16 +594,10 @@ describe("TASK Section 30: Client Verification Checklist", () => {
   // 14. Spotlight view highlights the active player and displays spotlights completed count
   it("14. Spotlight view highlights the active player and displays spotlights completed count", () => {
     render(
-      <SpotlightView
-        match={mockSpotlightMatch}
-        isPaused={false}
-        onSendCommand={async () => ({
-          ok: true,
-          commandId: "c1",
-          outcome: "ACCEPTED",
-          revision: 6,
-        })}
-      />,
+      <>
+        <SpotlightView match={mockSpotlightMatch} />
+        <SpotlightOrderPanel match={mockSpotlightMatch} />
+      </>,
     );
 
     expect(screen.getByTestId("spotlights-counter").textContent).toContain(
@@ -609,17 +608,21 @@ describe("TASK Section 30: Client Verification Checklist", () => {
 
   // 15. Active player sees "Pass Spotlight"; non-active players see waiting indicator
   it("15. Active player sees Pass Spotlight; non-active players see waiting indicator", () => {
+    const ok = async () => ({
+      ok: true as const,
+      commandId: "c1",
+      outcome: "ACCEPTED" as const,
+      revision: 6,
+    });
     const { rerender } = render(
-      <SpotlightView
-        match={mockSpotlightMatch} // self is p1, active is p1
-        isPaused={false}
-        onSendCommand={async () => ({
-          ok: true,
-          commandId: "c1",
-          outcome: "ACCEPTED",
-          revision: 6,
-        })}
-      />,
+      <>
+        <PlayerStickyHeader
+          match={mockSpotlightMatch} // self is p1, active is p1
+          isPaused={false}
+          onSendCommand={ok}
+        />
+        <SpotlightView match={mockSpotlightMatch} />
+      </>,
     );
 
     expect(screen.getByTestId("pass-spotlight-btn")).toBeTruthy();
@@ -637,16 +640,14 @@ describe("TASK Section 30: Client Verification Checklist", () => {
     };
 
     rerender(
-      <SpotlightView
-        match={p2ActiveMatch}
-        isPaused={false}
-        onSendCommand={async () => ({
-          ok: true,
-          commandId: "c1",
-          outcome: "ACCEPTED",
-          revision: 7,
-        })}
-      />,
+      <>
+        <PlayerStickyHeader
+          match={p2ActiveMatch}
+          isPaused={false}
+          onSendCommand={ok}
+        />
+        <SpotlightView match={p2ActiveMatch} />
+      </>,
     );
 
     expect(screen.queryByTestId("pass-spotlight-btn")).toBeNull();
@@ -671,17 +672,20 @@ describe("TASK Section 30: Client Verification Checklist", () => {
     };
 
     render(
-      <RoundStartView
-        match={q2Match}
-        isHost={true}
-        isPaused={false}
-        onSendCommand={async () => ({
-          ok: true,
-          commandId: "c1",
-          outcome: "ACCEPTED",
-          revision: 11,
-        })}
-      />,
+      <>
+        <RoundStartView
+          match={q2Match}
+          isHost={true}
+          isPaused={false}
+          onSendCommand={async () => ({
+            ok: true,
+            commandId: "c1",
+            outcome: "ACCEPTED",
+            revision: 11,
+          })}
+        />
+        <SpotlightOrderPanel match={q2Match} />
+      </>,
     );
 
     expect(screen.getByTestId("quarter-heading").textContent).toBe("Quarter 2");
@@ -983,7 +987,7 @@ describe("TASK Section 30: Client Verification Checklist", () => {
 
     // Spotlight retry text
     rerender(
-      <SpotlightView
+      <PlayerStickyHeader
         match={mockSpotlightMatch}
         isPaused={false}
         onSendCommand={failingCmd}

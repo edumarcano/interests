@@ -1,6 +1,7 @@
 import type { MatchPlayerView } from "@interests/shared";
 import { expect, type Page, test } from "@playwright/test";
 import { startTestServer } from "./support/serverHarness";
+import { openTab } from "./support/tabs";
 
 test("four browsers buy and rebalance real funds with private previews and durable holdings", async ({
   browser,
@@ -56,15 +57,23 @@ test("four browsers buy and rebalance real funds with private previews and durab
         economicActivity: "steady",
         lastMarketReturnsBps: null,
       });
-      await expect(page.getByTestId("economic-conditions")).toHaveText(
-        "Base rate 4.50% · Annual inflation 2.50% · Credit normal",
-      );
+      await openTab(page, "finances");
+      const conditions = page.getByTestId("economic-conditions");
+      await expect(page.getByTestId("economic-base-rate")).toHaveText("4.50%");
+      await expect(conditions).toContainText("Annual inflation");
+      await expect(conditions).toContainText("2.50%");
+      await expect(conditions).toContainText("Credit environment");
+      await expect(conditions).toContainText("Normal");
+      await expect(page.getByTestId("economic-activity")).toHaveText("Steady");
+      await expect(page.getByTestId("economic-market-returns")).toHaveCount(0);
+      await expect(conditions).not.toContainText(/regime/i);
       expect(JSON.stringify(views[index])).not.toContain("operatingRandom");
       expect(JSON.stringify(views[index])).not.toContain("regimeUsed");
       expect(JSON.stringify(views[index])).not.toContain("currentRegime");
     }
     for (let index = 0; index < 4; index++) {
       const page = pages[index]!;
+      await openTab(page, "portfolio");
       await expect(
         page.getByLabel("Growth Fund amount", { exact: true }),
       ).toBeVisible();
@@ -109,8 +118,10 @@ test("four browsers buy and rebalance real funds with private previews and durab
       expect(own.valueCents).toBeGreaterThan(0);
       expect(own.basisCents).toBe(10025);
     }
+    await openTab(host, "turn");
     await host.getByTestId("begin-round-btn").click();
     const trader = pages[1]!;
+    await openTab(trader, "portfolio");
     const before = await read(trader);
     await trader
       .getByLabel("Growth Fund action", { exact: true })
@@ -152,6 +163,7 @@ test("four browsers buy and rebalance real funds with private previews and durab
       ),
     ).toBe(true);
     await trader.reload();
+    await openTab(trader, "portfolio");
     await expect(trader.getByTestId("public-markets-panel")).toBeVisible();
     expect((await read(trader)).self.financialDetails.publicMarkets).toEqual(
       after.self.financialDetails.publicMarkets,

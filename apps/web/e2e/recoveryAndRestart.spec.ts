@@ -3,6 +3,7 @@ import {
   startTestServer,
   type TestServerHarness,
 } from "./support/serverHarness.js";
+import { openTab } from "./support/tabs.js";
 
 test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
   let server: TestServerHarness;
@@ -207,7 +208,7 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
         const objId = testId?.replace("objective-card-", "") ?? "";
         expect(objId.length).toBeGreaterThan(0);
         selectedObjectiveByNickname[nickname] = objId;
-        // Before selection the card's only <div> is the player-visible name.
+        // The first <div> in the card is the player-visible objective name.
         const objName = (
           await firstObj.locator("div").first().textContent()
         )?.trim();
@@ -230,7 +231,14 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
         await expect(p.getByTestId("quarter-heading")).toHaveText("Quarter 1");
       }
 
-      // Record Charlie's private profile, starting cash, and private opportunity state from old pageC
+      // Record Charlie's private opportunity (Turn & Deals tab), then her
+      // profile and starting cash (Receipt & Finances tab) from old pageC
+      const charlieOpportunity = (
+        await pageC.getByTestId("recurring-opportunity-panel").textContent()
+      )?.trim();
+      expect(charlieOpportunity).toBeTruthy();
+
+      await openTab(pageC, "finances");
       const charlieProfile = (
         await pageC.getByTestId("self-profile-id").textContent()
       )?.trim();
@@ -239,11 +247,6 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
       )?.trim();
       expect(charlieProfile).toBeTruthy();
       expect(charlieCash).toBeTruthy();
-
-      const charlieOpportunity = (
-        await pageC.getByTestId("recurring-opportunity-panel").textContent()
-      )?.trim();
-      expect(charlieOpportunity).toBeTruthy();
 
       // Open a fresh 5th BrowserContext with NO cookies
       const contextCharlieNew = await browser.newContext();
@@ -263,7 +266,13 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
         "Quarter 1",
       );
 
+      // The recovered Turn & Deals tab shows the same private opportunity card
+      await expect(
+        pageCharlieNew.getByTestId("recurring-opportunity-panel"),
+      ).toHaveText(charlieOpportunity!);
+
       // Verify recovered context receives the same private profile, cash, and selected objective
+      await openTab(pageCharlieNew, "finances");
       await expect(pageCharlieNew.getByTestId("self-profile-id")).toHaveText(
         charlieProfile!,
       );
@@ -280,11 +289,8 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
           .textContent(),
       ).not.toContain(charlieSelectedObjectiveId);
 
-      await expect(
-        pageCharlieNew.getByTestId("recurring-opportunity-panel"),
-      ).toHaveText(charlieOpportunity!);
-
-      // Verify room has exactly four seats in spotlight order
+      // Verify room has exactly four seats in spotlight order (Table tab)
+      await openTab(pageCharlieNew, "table");
       await expect(pageCharlieNew.getByTestId("seat-1")).toBeVisible();
       await expect(pageCharlieNew.getByTestId("seat-2")).toBeVisible();
       await expect(pageCharlieNew.getByTestId("seat-3")).toBeVisible();
@@ -305,6 +311,7 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
       // Assert that other players' concrete selected objective IDs do not appear in Charlie's
       // private objective DOM or authoritative HTTP match view (avoiding English prose false positives
       // such as "independent seller" inside recurring opportunity summaries).
+      await openTab(pageCharlieNew, "finances");
       const charlieSelfObjText =
         (await pageCharlieNew
           .getByTestId("self-selected-objective")
@@ -327,8 +334,12 @@ test.describe("PR24 Disconnect, Recovery Takeover, and Server Restart", () => {
 
       // Rival objective names must not appear in the places Charlie's own
       // objective and finances are rendered either.
+      const financeText = await pageCharlieNew
+        .getByTestId("self-finance-summary")
+        .innerText();
+      await openTab(pageCharlieNew, "objective");
       const charlieObjectiveText = [
-        await pageCharlieNew.getByTestId("self-finance-summary").innerText(),
+        financeText,
         await pageCharlieNew.locator("#private-finances").innerText(),
       ].join("\n");
       for (const [otherNick, otherObjName] of Object.entries(

@@ -82,9 +82,10 @@ export function BusinessAuctionPanel({
         <>
           <p>
             {seller?.nickname ?? "A player"} is selling{" "}
-            {formatOwnershipPpm(auction.ownershipPpm)} of business{" "}
-            {auction.assetId}. Minimum bid:{" "}
-            {formatCents(auction.minimumBidCents)}.
+            {formatOwnershipPpm(auction.ownershipPpm)} of{" "}
+            {companies.find((asset) => asset.id === auction.assetId)
+              ?.displayName ?? "a business"}
+            . Minimum bid: {formatCents(auction.minimumBidCents)}.
           </p>
           <p>
             {auction.responsesReceived} of {auction.responsesRequired} seats
@@ -174,7 +175,8 @@ export function BusinessAuctionPanel({
                 <option value="">Choose a business</option>
                 {companies.map((asset) => (
                   <option value={asset.id} key={asset.id}>
-                    {asset.id} · {formatOwnershipPpm(asset.ownershipPpm)} owned
+                    {asset.displayName} ·{" "}
+                    {formatOwnershipPpm(asset.ownershipPpm)} owned
                   </option>
                 ))}
               </select>

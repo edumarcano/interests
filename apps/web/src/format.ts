@@ -67,16 +67,20 @@ export function formatCentsCompact(
 // Rates and ownership
 // ---------------------------------------------------------------------------
 
-/** Formats basis points as a percentage: 450 -> "4.50%". */
+/**
+ * Formats basis points as a percentage: 450 -> "4.50%". `signed` prefixes
+ * positive values with "+" (25 -> "+0.25%").
+ */
 export function formatBps(
   bps: number,
-  options: { readonly trim?: boolean } = {},
+  options: { readonly trim?: boolean; readonly signed?: boolean } = {},
 ): string {
   if (!Number.isFinite(bps)) return UNAVAILABLE;
   const { negative, whole, fraction } = splitUnits(bps, 100);
   const decimals = fractionDigits(fraction, 2, options.trim === true);
   const body = `${groupThousands(String(whole))}${decimals ? `.${decimals}` : ""}%`;
-  return negative ? `-${body}` : body;
+  if (negative) return `-${body}`;
+  return options.signed && whole + fraction > 0 ? `+${body}` : body;
 }
 
 /**
@@ -215,6 +219,76 @@ export function objectiveLabel(
     self.offeredObjectives?.find((objective) => objective.id === objectiveId)
       ?.name ?? humanizeSlug(objectiveId)
   );
+}
+
+const FUND_SHORT_LABELS: Readonly<Record<string, string>> = {
+  "broad-market-fund": "Broad",
+  "growth-fund": "Growth",
+  "income-defensive-fund": "Income",
+};
+
+/** Short public-fund label: "broad-market-fund" -> "Broad". */
+export function fundShortLabel(instrumentId: string): string {
+  return (
+    FUND_SHORT_LABELS[instrumentId] ??
+    humanizeSlug(instrumentId.replace(/-fund$/, ""))
+  );
+}
+
+const ACTIVITY_LABELS = {
+  strong: "Strong",
+  steady: "Steady",
+  soft: "Soft",
+  weak: "Weak",
+} as const;
+
+/** Public economic-activity bucket as player-facing text. */
+export function formatEconomicActivity(
+  activity: keyof typeof ACTIVITY_LABELS,
+): string {
+  return ACTIVITY_LABELS[activity] ?? humanizeSlug(String(activity));
+}
+
+/** "easy" -> "Easy". */
+export function formatCreditEnvironment(environment: string): string {
+  return humanizeSlug(environment);
+}
+
+/**
+ * Formats an authoritative objective-check number by its unit. Booleans
+ * render as Met / Needed (a non-zero value means met).
+ */
+export function formatObjectiveValue(
+  unit: "cents" | "bps" | "count" | "boolean",
+  value: number,
+): string {
+  switch (unit) {
+    case "cents":
+      return formatCentsCompact(value);
+    case "bps":
+      return formatBps(value, { trim: true });
+    case "boolean":
+      return value ? "Met" : "Needed";
+    default:
+      return Number.isFinite(value)
+        ? groupThousands(String(value))
+        : UNAVAILABLE;
+  }
+}
+
+/**
+ * Display-only bar fill (0-100) for an objective check. Returns null when the
+ * target is zero or any input is not finite, so callers show an em dash.
+ */
+export function objectiveFillPercent(
+  actual: number,
+  target: number,
+): number | null {
+  if (!Number.isFinite(actual) || !Number.isFinite(target) || target === 0)
+    return null;
+  const ratio = (actual / target) * 100;
+  if (!Number.isFinite(ratio)) return null;
+  return Math.min(100, Math.max(0, Math.round(ratio)));
 }
 
 // ---------------------------------------------------------------------------
@@ -378,6 +452,9 @@ const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   CAPITAL_NOT_CONFIRMED: "You have not confirmed these terms.",
   INVALID_EXPANSION:
     "That company expansion is not valid. Check the amount and try again.",
+  EXPANSION_CAP_EXCEEDED:
+    "That expansion is above this quarter's limit. A company can add up to the larger of $10,000 or 25% of its enterprise value each quarter.",
+  TRANSACTION_PARTICIPANT_REQUIRED: "Only people in this deal can do that.",
   BUSINESS_EXPANSION_REQUIRES_CONSENT:
     "Expanding a company with other owners needs every owner to agree.",
   AUCTION_SEAT_INELIGIBLE: "You cannot bid in this auction.",
@@ -391,6 +468,10 @@ const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   INVALID_MARKET_TRADE:
     "That market trade is not valid. Check the amounts and try again.",
   CAREER_OFFER_UNAVAILABLE: "That career offer is no longer available.",
+  CAREER_RAISE_COOLDOWN:
+    "A raise needs two quarters since your last one. Try again later.",
+  CAREER_SALARY_CAP_REACHED:
+    "Your salary is already at the career cap, so no further raise is available.",
   NOT_WORKING: "You are not currently working a job.",
   OPPORTUNITY_NOT_AVAILABLE: "That opportunity is no longer available.",
   ALREADY_INVESTIGATED: "You have already investigated that opportunity.",

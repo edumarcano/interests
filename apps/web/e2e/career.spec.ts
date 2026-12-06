@@ -1,6 +1,7 @@
 import type { MatchPlayerView } from "@interests/shared";
 import { expect, test } from "@playwright/test";
 import { startTestServer } from "./support/serverHarness";
+import { openTab } from "./support/tabs";
 
 test("ordinary four-client career acceptance persists earned pay and private progress on a phone", async ({
   browser,
@@ -45,6 +46,7 @@ test("ordinary four-client career acceptance persists earned pay and private pro
       return (await response.json()).match;
     }
     const before = await view();
+    await openTab(host, "objective");
     await expect(
       host.getByRole("heading", { name: "Your private finances" }),
     ).toBeVisible();
@@ -68,13 +70,17 @@ test("ordinary four-client career acceptance persists earned pay and private pro
     for (const check of evaluation.checks)
       await expect(
         progress.getByRole("listitem").filter({ hasText: check.label }),
-      ).toHaveText(`${check.met ? "Met" : "Still needed"}: ${check.label}`);
+      ).toContainText(`${check.met ? "Met" : "Still needed"}: ${check.label}`);
+    await expect(host.getByTestId("objective-build-summary")).toBeVisible();
+    await expect(host.getByTestId("objective-finale-summary")).toBeVisible();
     await host.getByText("Inspect exact requirements").click();
     await expect(
       host.getByText(/Protected annual living costs are the greater/),
     ).toBeVisible();
     await host.getByText("Inspect exact requirements").click();
+    await openTab(host, "turn");
     await host.getByTestId("begin-round-btn").click();
+    await openTab(host, "portfolio");
     const offer = before.self.financialDetails.careerOffers[0]!;
     const accept = host.getByRole("button", {
       name: `Accept ${offer.name}`,
@@ -108,17 +114,31 @@ test("ordinary four-client career acceptance persists earned pay and private pro
       await expect(page.getByTestId("pass-spotlight-btn")).toBeEnabled();
       await page.getByTestId("pass-spotlight-btn").click();
     }
+    await openTab(host, "turn");
     await expect(host.getByTestId("quarter-heading")).toHaveText("Quarter 2");
     const settled = await view();
     expect(settled.self.financialDetails.entitledQuarterlyIncomeCents).toBe(
       offer.annualCompensationCents / 4,
     );
     expect(settled.self.financialDetails.completedObservationQuarters).toBe(1);
-    const overflow = await host.evaluate(() => ({
-      scroll: document.documentElement.scrollWidth,
-      client: document.documentElement.clientWidth,
-    }));
-    expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
+    for (const tab of [
+      "turn",
+      "finances",
+      "portfolio",
+      "objective",
+      "table",
+    ] as const) {
+      await openTab(host, tab);
+      const overflow = await host.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        client: document.documentElement.clientWidth,
+      }));
+      expect(
+        overflow.scroll,
+        `no horizontal overflow on ${tab}`,
+      ).toBeLessThanOrEqual(overflow.client);
+    }
+    await openTab(host, "objective");
     await host.screenshot({
       path: testInfo.outputPath("m7-objective-progress-phone.png"),
       fullPage: true,
@@ -136,6 +156,7 @@ test("ordinary four-client career acceptance persists earned pay and private pro
       settled.self.financialDetails,
     );
     expect(restarted.revision).toBe(settled.revision);
+    await openTab(host, "objective");
     await expect(
       host.getByRole("region", { name: "Your objective progress" }),
     ).toBeVisible();

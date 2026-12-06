@@ -7,15 +7,19 @@ import {
   objectiveLabel,
   profileLabel,
 } from "../format";
+import { PendingExpansionBadge } from "./BusinessExpansionInfo";
 
 interface Props {
   self: MatchSelfView;
   isFinal?: boolean;
+  /** Hide the legacy settlement lines when an itemized receipt is shown instead. */
+  showSettlement?: boolean;
 }
 
 export const SelfFinanceSummary: React.FC<Props> = ({
   self,
   isFinal = false,
+  showSettlement = true,
 }) => {
   return (
     <div
@@ -184,8 +188,12 @@ export const SelfFinanceSummary: React.FC<Props> = ({
                 data-testid={`owned-asset-${asset.id}`}
               >
                 <span>
-                  <strong>Business {asset.id}</strong> (
-                  {formatOwnershipPpm(asset.ownershipPpm)} ownership)
+                  <strong>{asset.displayName ?? `Business ${asset.id}`}</strong>{" "}
+                  ({formatOwnershipPpm(asset.ownershipPpm)} ownership)
+                  <PendingExpansionBadge
+                    asset={asset}
+                    testId={`pending-expansion-${asset.id}`}
+                  />
                 </span>
                 <span style={{ color: "var(--text-secondary)" }}>
                   EV: {formatCentsCompact(asset.enterpriseValueCents)}
@@ -258,7 +266,7 @@ export const SelfFinanceSummary: React.FC<Props> = ({
         </div>
       )}
 
-      {self.lastSettlement && (
+      {showSettlement && self.lastSettlement && (
         <section
           aria-label="Last quarter settlement"
           data-testid="last-settlement"
@@ -304,13 +312,15 @@ export const SelfFinanceSummary: React.FC<Props> = ({
               key={payment.loanId}
               data-testid={`settled-loan-${payment.loanId}`}
             >
-              {payment.role === "asset-borrower"
-                ? "Asset loan"
-                : payment.role === "company-borrower"
-                  ? "Company loan"
-                  : "Loan"}{" "}
-              {payment.loanId}:{" "}
-              {payment.role === "lender" ? "received" : "paid"}{" "}
+              {payment.displayName ??
+                `${
+                  payment.role === "asset-borrower"
+                    ? "Asset loan"
+                    : payment.role === "company-borrower"
+                      ? "Company loan"
+                      : "Loan"
+                } ${payment.loanId}`}
+              : {payment.role === "lender" ? "received" : "paid"}{" "}
               {formatCentsCompact(payment.paidCents)} of{" "}
               {formatCentsCompact(payment.dueCents)} due
               {payment.unpaidCents > 0 && (
@@ -378,6 +388,7 @@ export const SelfFinanceSummary: React.FC<Props> = ({
                         : loan.role}
                   </strong>{" "}
                   ({loan.counterpartyNickname})
+                  {loan.displayName ? ` · ${loan.displayName}` : ""}
                 </span>
                 <span style={{ color: "var(--text-secondary)" }}>
                   {formatCentsCompact(loan.outstandingPrincipalCents)} @{" "}

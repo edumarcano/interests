@@ -3,7 +3,6 @@ import type {
   ConsentTransactionCommand,
   MatchPlayerView,
   PlayerCommand,
-  PropertyAcquisitionCommand,
   PropertyAcquisitionTerms,
 } from "@interests/shared";
 import { useState } from "react";
@@ -18,6 +17,7 @@ import {
   parsePercentToPpm,
   ppmToPercentInput,
 } from "../format";
+import { ConsentActionBar, canOfferDealFinale } from "./ConsentActionBar";
 
 export function PropertyAcquisitionPanel({
   match,
@@ -79,9 +79,7 @@ export function PropertyAcquisitionPanel({
       ),
     );
   }
-  async function send(
-    command: PropertyAcquisitionCommand | ConsentTransactionCommand,
-  ) {
+  async function send(command: PlayerCommand) {
     setPending(true);
     setError(null);
     try {
@@ -168,8 +166,10 @@ export function PropertyAcquisitionPanel({
       {tx && (
         <>
           <p>
-            Catalogue property {tx.terms.catalogueId}. Lead buyer{" "}
-            {name(tx.leadPlayerId)}. Terms revision {tx.termsRevision}.
+            {offers.find((item) => item.catalogueId === tx.terms.catalogueId)
+              ?.name ?? "Shared property"}
+            . Lead buyer {name(tx.leadPlayerId)}. Terms revision{" "}
+            {tx.termsRevision}.
           </p>
           <p>
             Price {formatCents(tx.quote.askingPriceCents)}; fee{" "}
@@ -212,61 +212,49 @@ export function PropertyAcquisitionPanel({
             begins next quarter. Closing or cancelling ends the lead's
             spotlight.
           </p>
-          <div className="property-buttons">
+          <ConsentActionBar
+            confirmed={tx.confirmedPlayerIds.includes(self)}
+            isInitiator={tx.leadPlayerId === self}
+            disabled={disabled}
+            canClose={tx.terms.buyers.every((buyer) =>
+              tx.confirmedPlayerIds.includes(buyer.playerId),
+            )}
+            labels={{
+              confirm: "Confirm exact purchase terms",
+              withdraw:
+                tx.leadPlayerId === self
+                  ? "Withdraw confirmation"
+                  : "Withdraw purchase confirmation",
+              close: "Close shared property purchase",
+              cancel: "Cancel shared purchase",
+            }}
+            onConfirm={() => send(bound("CONFIRM_TRANSACTION"))}
+            onWithdraw={() => send(bound("WITHDRAW_TRANSACTION"))}
+            onClose={() => send(bound("CLOSE_TRANSACTION"))}
+            onCancel={() => send(bound("CANCEL_TRANSACTION"))}
+            onCloseAsFinale={
+              canOfferDealFinale(match.self, ["property-magnate", "deal-maker"])
+                ? () =>
+                    send({
+                      type: "PURSUE_FINALE",
+                      action: {
+                        type: "CLOSE_TRANSACTION",
+                        transactionId: tx.id,
+                        expectedTermsRevision: tx.termsRevision,
+                      },
+                    })
+                : undefined
+            }
+          >
             <button
               className="btn-secondary"
               type="button"
               disabled={disabled}
-              onClick={() =>
-                send(
-                  bound(
-                    tx.confirmedPlayerIds.includes(self)
-                      ? "WITHDRAW_TRANSACTION"
-                      : "CONFIRM_TRANSACTION",
-                  ),
-                )
-              }
+              onClick={beginEdit}
             >
-              {tx.confirmedPlayerIds.includes(self)
-                ? tx.leadPlayerId === self
-                  ? "Withdraw confirmation"
-                  : "Withdraw purchase confirmation"
-                : "Confirm exact purchase terms"}
+              Revise purchase terms
             </button>
-            {tx.leadPlayerId === self && (
-              <>
-                <button
-                  className="btn-secondary"
-                  type="button"
-                  disabled={
-                    disabled ||
-                    !tx.terms.buyers.every((buyer) =>
-                      tx.confirmedPlayerIds.includes(buyer.playerId),
-                    )
-                  }
-                  onClick={() => send(bound("CLOSE_TRANSACTION"))}
-                >
-                  Close shared property purchase
-                </button>
-                <button
-                  className="btn-secondary"
-                  type="button"
-                  disabled={disabled}
-                  onClick={beginEdit}
-                >
-                  Revise purchase terms
-                </button>
-                <button
-                  className="btn-secondary"
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => send(bound("CANCEL_TRANSACTION"))}
-                >
-                  Cancel shared purchase
-                </button>
-              </>
-            )}
-          </div>
+          </ConsentActionBar>
         </>
       )}
       {editing && (!tx || tx.leadPlayerId === self) && (

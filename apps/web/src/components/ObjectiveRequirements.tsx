@@ -1,10 +1,62 @@
-import type { MatchSelfView } from "@interests/shared";
+import type { MatchSelfView, ObjectiveEvaluationView } from "@interests/shared";
 import {
   formatBps,
   formatCentsCompact,
+  formatObjectiveValue,
   formatOwnershipPpm,
+  objectiveFillPercent,
   objectiveLabel,
 } from "../format";
+
+type ObjectiveCheckView = ObjectiveEvaluationView["checks"][number];
+
+/** Current / Target readout with a clamped, display-only progress bar. */
+export function ObjectiveCheckProgress({
+  check,
+}: {
+  check: ObjectiveCheckView;
+}) {
+  const percent = objectiveFillPercent(check.actual, check.target);
+  return (
+    <div
+      className="objective-progress"
+      data-testid={`objective-check-${check.id}`}
+    >
+      <div className="objective-progress-values">
+        <span>
+          Current{" "}
+          <strong data-testid={`objective-current-${check.id}`}>
+            {formatObjectiveValue(check.unit, check.actual)}
+          </strong>
+        </span>
+        <span>
+          Target{check.comparison === "maximum" ? " (max)" : ""}{" "}
+          <strong data-testid={`objective-target-${check.id}`}>
+            {formatObjectiveValue(check.unit, check.target)}
+          </strong>
+        </span>
+        <span data-testid={`objective-percent-${check.id}`}>
+          {percent === null ? "\u2014" : `${percent}%`}
+        </span>
+      </div>
+      <div
+        className={`progress-track${check.met ? " progress-met" : ""}`}
+        role="progressbar"
+        aria-label={check.label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent ?? undefined}
+        aria-valuetext={percent === null ? "Unavailable" : `${percent}%`}
+      >
+        <div
+          className="progress-fill"
+          data-testid={`objective-fill-${check.id}`}
+          style={{ width: `${percent ?? 0}%` }}
+        />
+      </div>
+    </div>
+  );
+}
 
 function label(key: string) {
   return key
@@ -56,9 +108,9 @@ export function ObjectiveRequirements({
       {details.properties.length === 0 && <p>No properties.</p>}
       {details.properties.map((property) => (
         <p key={property.id}>
-          {property.id}: {formatOwnershipPpm(property.ownershipPpm)} owned;
-          whole property value {formatCentsCompact(property.marketValueCents)};
-          scheduled rent{" "}
+          {property.displayName ?? property.id}:{" "}
+          {formatOwnershipPpm(property.ownershipPpm)} owned; whole property
+          value {formatCentsCompact(property.marketValueCents)}; scheduled rent{" "}
           {formatCentsCompact(property.scheduledQuarterlyRentCents)}; occupancy{" "}
           {formatBps(property.occupancyBps, { trim: true })}; whole property
           operating income {formatCentsCompact(property.quarterlyNoiCents)} per
@@ -82,11 +134,12 @@ export function ObjectiveRequirements({
                   : "Requirements are still outstanding."}
               </p>
               <p>Victory requires a successful, explicitly pursued finale.</p>
-              <ul style={{ paddingInlineStart: "1.25rem" }}>
+              <ul className="objective-check-list">
                 {details.objectiveEvaluation.checks.map((check) => (
                   <li key={check.id}>
                     <strong>{check.met ? "Met" : "Still needed"}:</strong>{" "}
                     {check.label}
+                    <ObjectiveCheckProgress check={check} />
                   </li>
                 ))}
               </ul>
@@ -108,6 +161,14 @@ export function ObjectiveRequirements({
         .map((requirement) => (
           <div key={requirement.objectiveId}>
             <h4>{objectiveLabel(self, requirement.objectiveId)}</h4>
+            <div className="objective-brief" data-testid="objective-brief">
+              <p data-testid="objective-build-summary">
+                <strong>Build:</strong> {requirement.summary}
+              </p>
+              <p data-testid="objective-finale-summary">
+                <strong>Finale:</strong> {requirement.finaleSummary}
+              </p>
+            </div>
             <details>
               <summary>Inspect exact requirements</summary>
               <ul>

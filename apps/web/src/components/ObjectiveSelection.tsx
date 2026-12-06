@@ -10,6 +10,7 @@ import {
   formatCents,
   formatCommandError,
   humanizeSlug,
+  objectiveLabel,
   profileLabel,
 } from "../format";
 
@@ -29,11 +30,15 @@ export const ObjectiveSelection: React.FC<Props> = ({
       id: self.offeredObjectiveIds[0] ?? "",
       name: humanizeSlug(self.offeredObjectiveIds[0] ?? ""),
       family: "unknown",
+      summary: "",
+      finaleSummary: "",
     },
     {
       id: self.offeredObjectiveIds[1] ?? "",
       name: humanizeSlug(self.offeredObjectiveIds[1] ?? ""),
       family: "unknown",
+      summary: "",
+      finaleSummary: "",
     },
   ];
 
@@ -210,8 +215,24 @@ export const ObjectiveSelection: React.FC<Props> = ({
                     color: "var(--text-primary)",
                   }}
                 >
-                  {obj.name}
+                  {objectiveLabel(self, obj.id)}
                 </div>
+                {obj.summary && (
+                  <div
+                    className="objective-rule"
+                    data-testid={`objective-summary-${obj.id}`}
+                  >
+                    <strong>Build:</strong> {obj.summary}
+                  </div>
+                )}
+                {obj.finaleSummary && (
+                  <div
+                    className="objective-rule"
+                    data-testid={`objective-finale-summary-${obj.id}`}
+                  >
+                    <strong>Finale:</strong> {obj.finaleSummary}
+                  </div>
+                )}
                 {hasSelected && isChosen && (
                   <div
                     style={{

@@ -2,6 +2,7 @@ import type { MatchPlayerView } from "@interests/shared";
 import { expect, type Page, test } from "@playwright/test";
 import { acquireOrdinaryOpportunity } from "./support/ordinaryAcquisition";
 import { startTestServer } from "./support/serverHarness";
+import { openTab } from "./support/tabs";
 
 for (const mode of ["cash", "financed", "auction", "equity"] as const) {
   const financed = mode === "financed";
@@ -127,6 +128,7 @@ for (const mode of ["cash", "financed", "auction", "equity"] as const) {
           const auction = (page: Page) =>
             page.getByRole("region", { name: "Public stake auction" });
           const listing = auction(seller.page);
+          await openTab(seller.page, "portfolio");
           await listing.getByText("List a business stake at auction").click();
           await listing.getByLabel("Auction business").selectOption(assetId);
           await listing.getByLabel("Stake to auction (%)").fill("25");
@@ -186,6 +188,10 @@ for (const mode of ["cash", "financed", "auction", "equity"] as const) {
         if (mode === "equity") {
           const assetId = seller.view.self.ownedAssets?.[0]?.id;
           if (!assetId) throw new Error("Missing issuing company");
+          const sellerName = buyer.view.players.find(
+            (player) => player.playerId === seller.view.self.playerId,
+          )?.nickname;
+          await openTab(seller.page, "portfolio");
           await sellerPanel
             .getByRole("button", { name: "Invite equity offers" })
             .first()
@@ -206,7 +212,7 @@ for (const mode of ["cash", "financed", "auction", "equity"] as const) {
             [rival, "8"],
           ] as const) {
             await expect(invitation(investor.page)).toContainText(
-              `Business ${assetId}`,
+              `${sellerName} is raising cash for their company`,
             );
             await invitation(investor.page)
               .getByLabel("Investment 1 stake (%)")
@@ -234,7 +240,7 @@ for (const mode of ["cash", "financed", "auction", "equity"] as const) {
             "Selected for confirmation.",
           );
           await expect(invitation(rival.page)).toContainText(
-            `Business ${assetId}`,
+            `${sellerName} is raising cash for their company`,
           );
           await expect(sellerPanel).toContainText("Confirmed (initiator).");
           await expect(sellerPanel).toContainText("1 of 2 confirmed");
@@ -265,6 +271,7 @@ for (const mode of ["cash", "financed", "auction", "equity"] as const) {
           expect((await view(buyer.page)).self.reservedCashCents).toBe(0);
           return;
         }
+        await openTab(seller.page, "portfolio");
         await sellerPanel
           .getByRole("button", { name: "Offer a stake" })
           .first()

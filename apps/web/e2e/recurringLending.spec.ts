@@ -1,6 +1,7 @@
 import type { MarketLoanQuoteView, MatchPlayerView } from "@interests/shared";
 import { expect, type Page, test } from "@playwright/test";
 import { startTestServer } from "./support/serverHarness";
+import { openTab } from "./support/tabs";
 
 test("four ordinary clients can fund a private market loan and recover its first payment after restart", async ({
   browser,
@@ -136,6 +137,7 @@ test("four ordinary clients can fund a private market loan and recover its first
     const paid = await view(lender);
     const loan = paid.self.loans!.find((item) => item.id === loanId)!;
     expect(loan.outstandingPrincipalCents).toBeLessThan(quote.principalCents);
+    await openTab(lender, "finances");
     await expect(lender.getByTestId(`loan-${loanId}`)).toContainText(
       quote.borrowerName,
     );
@@ -147,6 +149,7 @@ test("four ordinary clients can fund a private market loan and recover its first
     expect(restored.self.loans).toEqual(paid.self.loans);
     expect(restored.self.financialDetails).toEqual(paid.self.financialDetails);
     await host.getByTestId("resume-match-btn").click();
+    await openTab(lender, "finances");
     await expect(lender.getByTestId(`loan-${loanId}`)).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

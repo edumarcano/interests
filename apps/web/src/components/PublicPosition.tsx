@@ -1,4 +1,5 @@
 import type { MatchPlayerView, PublicEconomicAction } from "@interests/shared";
+import { formatOwnershipPpm } from "../format";
 
 const actionLabels: Readonly<Record<PublicEconomicAction, string>> = {
   "property-purchase": "Purchased property",
@@ -16,52 +17,139 @@ const actionLabels: Readonly<Record<PublicEconomicAction, string>> = {
   "work-status": "Confirmed a position outside paid work",
 };
 
-export function PublicPosition({ match }: { match: MatchPlayerView }) {
+type PublicPositionPlayer = MatchPlayerView["players"][number];
+
+/** Human asset names the viewer is allowed to see; others stay generic. */
+function ownAssetNames(match: MatchPlayerView): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  for (const asset of match.self.ownedAssets ?? [])
+    if (asset.displayName) names.set(asset.id, asset.displayName);
+  for (const position of match.self.propertyManagement ?? [])
+    if (position.displayName) names.set(position.assetId, position.displayName);
+  for (const property of match.self.financialDetails?.properties ?? [])
+    if (property.displayName) names.set(property.id, property.displayName);
+  return names;
+}
+
+function PositionBody({
+  player,
+  match,
+  nicknames,
+  assetNames,
+}: {
+  player: PublicPositionPlayer;
+  match: MatchPlayerView;
+  nicknames: ReadonlyMap<string, string>;
+  assetNames: ReadonlyMap<string, string>;
+}) {
+  const { publicPosition } = player;
+  if (!publicPosition) return null;
+  const { assets, latestAction } = publicPosition;
+  return (
+    <>
+      <p>
+        Liquidity {publicPosition.liquidity} · Leverage{" "}
+        {publicPosition.leverage} · Cash flow {publicPosition.cashFlow}
+      </p>
+      {assets.length ? (
+        <ul>
+          {assets.map(({ assetId, kind, ownershipPpm, partnerIds }) => (
+            <li key={assetId}>
+              {assetNames.get(assetId) ??
+                (kind === "property"
+                  ? "Property interest"
+                  : "Business interest")}
+              {" · "}
+              {formatOwnershipPpm(ownershipPpm)} ownership
+              {partnerIds.length > 0 &&
+                ` · With ${partnerIds.map((id) => nicknames.get(id) ?? "another player").join(", ")}`}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No property or business interests.</p>
+      )}
+      {latestAction && (
+        <p data-testid={`latest-action-${player.playerId}`}>
+          {actionLabels[latestAction.kind]} in Q{latestAction.quarter}.
+        </p>
+      )}
+    </>
+  );
+}
+
+export function PublicPosition({
+  match,
+  variant = "details",
+}: {
+  match: MatchPlayerView;
+  variant?: "details" | "cards";
+}) {
   const nicknames = new Map(
     match.players.map(({ playerId, nickname }) => [playerId, nickname]),
   );
   if (!match.players.some((player) => player.publicPosition)) return null;
+  const assetNames = ownAssetNames(match);
+
+  if (variant === "cards") {
+    return (
+      <section
+        className="card"
+        aria-label="Public positions"
+        data-testid="public-positions-panel"
+      >
+        <h3 className="section-label">Public positions</h3>
+        <div className="grid-2">
+          {match.players.map((player) => {
+            if (!player.publicPosition) return null;
+            return (
+              <article
+                key={player.playerId}
+                className="position-card"
+                aria-label={`${player.nickname} public position`}
+                data-testid={`public-position-${player.playerId}`}
+              >
+                <h4>
+                  {player.nickname}
+                  {player.playerId === match.self.playerId && " (You)"}
+                </h4>
+                <PositionBody
+                  player={player}
+                  match={match}
+                  nicknames={nicknames}
+                  assetNames={assetNames}
+                />
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <details className="card">
       <summary>Public positions</summary>
-      {match.players.map(({ playerId, nickname, publicPosition }) => {
-        if (!publicPosition) return null;
-        const { assets, latestAction } = publicPosition;
+      {match.players.map((player) => {
+        if (!player.publicPosition) return null;
         return (
-          <section key={playerId} aria-label={`${nickname} public position`}>
-            <h3>{nickname}</h3>
-            <p>
-              Liquidity {publicPosition.liquidity} · Leverage{" "}
-              {publicPosition.leverage} · Cash flow {publicPosition.cashFlow}
-            </p>
-            {assets.length ? (
-              <ul>
-                {assets.map(({ assetId, kind, ownershipPpm, partnerIds }) => (
-                  <li key={assetId}>
-                    {kind === "property" ? "Property" : "Business"} {assetId}
-                    {" · "}
-                    {ownershipPpm / 10_000}% ownership
-                    {partnerIds.length > 0 &&
-                      ` · With ${partnerIds.map((id) => nicknames.get(id) ?? "another player").join(", ")}`}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>No property or business interests.</p>
-            )}
-            {latestAction && (
-              <p>
-                {actionLabels[latestAction.kind]} in Q{latestAction.quarter}.
-              </p>
-            )}
+          <section
+            key={player.playerId}
+            aria-label={`${player.nickname} public position`}
+          >
+            <h3>{player.nickname}</h3>
+            <PositionBody
+              player={player}
+              match={match}
+              nicknames={nicknames}
+              assetNames={assetNames}
+            />
           </section>
         );
       })}
     </details>
   );
 }
-
 export function WinningEconomicAction({ match }: { match: MatchPlayerView }) {
   const result = match.result;
   if (result?.kind !== "objective-victory") return null;
