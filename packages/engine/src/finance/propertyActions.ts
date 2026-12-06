@@ -779,26 +779,14 @@ export function draftPropertyOwnerAction(
               },
             },
           };
-          const fundingProgress = recordPropertyReserveFunding(
-            draft.progress,
-            asset,
-            playerId,
-            Math.max(0, quote.assetReserveCents - (asset.cashCents ?? 0)),
-          );
-          const progress = fundingProgress.byPlayer[playerId]!;
           draft = {
             ...draft,
-            progress: {
-              byPlayer: {
-                ...fundingProgress.byPlayer,
-                [playerId]: {
-                  ...progress,
-                  realizedGainsCents: cents(
-                    progress.realizedGainsCents - quote.feeCents,
-                  ),
-                },
-              },
-            },
+            progress: recordPropertyReserveFunding(
+              draft.progress,
+              asset,
+              playerId,
+              Math.max(0, quote.assetReserveCents - (asset.cashCents ?? 0)),
+            ),
           };
         } else if (command.type === "SELL_PROPERTY") {
           const quote = propertyManagement(state, playerId, authority).find(
@@ -866,18 +854,7 @@ export function draftPropertyOwnerAction(
           const cashShares = shares(asset.cashCents ?? 0);
           const feeShares = shares(quote.saleFeeCents);
           const financingShares = shares(financingCosts);
-          const economicShares = shares(
-            asset.marketValueCents +
-              (asset.cashCents ?? 0) -
-              quote.saleFeeCents -
-              financingCosts,
-          );
           const disposalGroup = `property:${state.revision + 1}:${asset.id}`;
-          const reference = cents(asset.marketValueCents - quote.payoffCents);
-          const referenceShares = allocateProportionalCents(
-            cents(Math.abs(reference)),
-            asset.ownershipByPlayerPpm,
-          );
           const byPlayer = { ...draft.progress.byPlayer };
           for (const owner of (
             Object.keys(asset.ownershipByPlayerPpm) as PlayerId[]
@@ -886,16 +863,9 @@ export function draftPropertyOwnerAction(
             const basis = progress.assetsById[asset.id]!;
             const bases = { ...progress.assetsById };
             delete bases[asset.id];
-            const proceeds = economicShares[owner]!;
-            const profitable =
-              state.lastSettledQuarter >= basis.acquiredQuarter &&
-              proceeds > basis.costCents;
             byPlayer[owner] = {
               ...progress,
               assetsById: bases,
-              realizedGainsCents: cents(
-                progress.realizedGainsCents + proceeds - basis.costCents,
-              ),
               disposalEvidence: [
                 ...(progress.disposalEvidence ?? []),
                 {
@@ -924,31 +894,6 @@ export function draftPropertyOwnerAction(
                   ownershipUnits: basis.ownershipPpm,
                 },
               ],
-              disposals: [
-                ...progress.disposals,
-                {
-                  assetId: asset.id,
-                  category: "property",
-                  counterpartyPlayerId: null,
-                  acquiredQuarter: basis.acquiredQuarter,
-                  soldQuarter: state.currentQuarter,
-                  proceedsCents: proceeds,
-                  costCents: basis.costCents,
-                  referenceEquityCents: cents(
-                    reference < 0
-                      ? -referenceShares[owner]!
-                      : referenceShares[owner]!,
-                  ),
-                },
-              ],
-              profitableDisposalAssetIds: profitable
-                ? [
-                    ...new Set([
-                      ...progress.profitableDisposalAssetIds,
-                      asset.id,
-                    ]),
-                  ]
-                : progress.profitableDisposalAssetIds,
             };
           }
           draft = { ...draft, progress: { byPlayer } };

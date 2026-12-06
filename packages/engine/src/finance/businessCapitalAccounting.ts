@@ -259,34 +259,9 @@ function salePosting(
           asset.id,
           owners[sellerPlayerId] ?? 0,
         ),
-        realizedGainsCents: cents(
-          new FinanceDecimal(seller.realizedGainsCents)
-            .plus(priceCents)
-            .minus(sellerFee)
-            .minus(disposal.removedCostCents)
-            .toNumber(),
-        ),
         disposalEvidence: [
           ...(seller.disposalEvidence ?? []),
           ...transfers.map((transfer) => transfer.record),
-        ],
-        disposals: [
-          ...seller.disposals,
-          ...disposal.disposedSlices.map((slice, index) => ({
-            assetId: asset.id,
-            category: "business" as const,
-            counterpartyPlayerId: buyerPlayerId,
-            transactionId,
-            acquiredQuarter: slice.acquiredQuarter,
-            soldQuarter: state.currentQuarter,
-            proceedsCents: slice.netProceedsCents,
-            grossProceedsCents: addCents(
-              slice.netProceedsCents,
-              feeSlices[index]!,
-            ),
-            costCents: slice.costCents,
-            referenceEquityCents: referenceSlices[index]!,
-          })),
         ],
       },
       [buyerPlayerId]: {

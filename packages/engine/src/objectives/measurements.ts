@@ -21,9 +21,8 @@ import type {
 } from "../model/completionState";
 import type { GameState } from "../model/gameState";
 import { getAvailableCashCents } from "../transactions/reservations";
-import { combineObjectiveEvidence } from "./evidence";
+import { collectPlayerObjectiveEvidence } from "./evidence";
 import type {
-  ObjectiveEvidence,
   ObjectiveHolding,
   ObjectiveIncomeSource,
   ObjectiveMeasurements,
@@ -121,13 +120,8 @@ function retainedReceipts(
 export function measurePlayerObjectives(
   state: GameState,
   playerId: PlayerId,
-  additionalEvidence: ObjectiveEvidence = {},
 ): ObjectiveMeasurements {
-  const evidence = combineObjectiveEvidence(
-    state,
-    playerId,
-    additionalEvidence,
-  );
+  const evidence = collectPlayerObjectiveEvidence(state, playerId);
   const progress = state.progress.byPlayer[playerId];
   if (!progress || !state.players[playerId])
     throw new Error("Unknown objective player");
@@ -650,7 +644,7 @@ export function measurePlayerObjectives(
         for (const counterparty of transaction.counterparties)
           profitableCounterparties.add(counterparty);
       }
-  } else if (progress.disposals.length || progress.publicMarketDisposals.length)
+  } else if (progress.publicMarketDisposals.length)
     gaps.push("disposal-history-evidence");
   const annualEmployment =
     progress.labor.kind === "employment"

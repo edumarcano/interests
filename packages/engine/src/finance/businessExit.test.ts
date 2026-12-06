@@ -235,17 +235,11 @@ describe("trusted matched NPC whole-business exit", () => {
     expect(
       result.state.progress.byPlayer[seller]!.assetsById[id],
     ).toBeUndefined();
-    expect(result.state.progress.byPlayer[seller]!.realizedGainsCents).toBe(
-      expected.netOwnerProceedsCents -
-        state.progress.byPlayer[seller]!.assetsById[id]!.costCents,
-    );
     expect(
-      result.state.progress.byPlayer[seller]!.disposals.at(-1),
+      result.state.progress.byPlayer[seller]!.disposalEvidence?.at(-1),
     ).toMatchObject({
-      counterpartyPlayerId: null,
+      counterparty: { kind: "non-player" },
       soldQuarter: 1,
-      proceedsCents: expected.netOwnerProceedsCents,
-      grossProceedsCents: expected.grossConsiderationCents,
     });
     expect(
       projectPlayerGameState(result.state, seller).self.ownedAssets.some(
@@ -322,13 +316,21 @@ describe("trusted matched NPC whole-business exit", () => {
       expect(result.state.finance.cashByPlayer[id]).toBe(
         state.finance.cashByPlayer[id]! + expected.proceedsByPlayer[id]!,
       );
-    const disposals = result.state.progress.byPlayer[seller]!.disposals;
+    const disposals =
+      result.state.progress.byPlayer[seller]!.disposalEvidence ?? [];
     expect(disposals.map((record) => record.acquiredQuarter)).toEqual([0, 1]);
-    expect(disposals.reduce((sum, record) => sum + record.costCents, 0)).toBe(
-      old.costCents,
-    );
     expect(
-      disposals.reduce((sum, record) => sum + record.proceedsCents, 0),
+      disposals.reduce((sum, record) => sum + record.acquisitionBasisCents, 0),
+    ).toBe(old.costCents);
+    expect(
+      disposals.reduce(
+        (sum, record) =>
+          sum +
+          record.proceedsCents -
+          record.saleFeesCents -
+          (record.companyClaimsPaidCents ?? 0),
+        0,
+      ),
     ).toBe(expected.proceedsByPlayer[seller]);
   });
   it("preserves the closing quarter's earned operating and work income, counts earned payoff interest once and never recurs after sale", () => {

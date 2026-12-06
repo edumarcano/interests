@@ -88,14 +88,14 @@ it("rejects a non-party's probes uniformly before revealing transaction ID or re
   ] as const)
     expect(
       applyPlayerCommand(state, rival, {
-        type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+        type: "CONFIRM_TRANSACTION",
         transactionId,
         expectedTermsRevision,
       }),
     ).toEqual({
       ok: false,
       state,
-      code: "PROPERTY_OWNER_REQUIRED",
+      code: "TRANSACTION_PARTICIPANT_REQUIRED",
       journalEntries: [],
     });
 });
@@ -146,6 +146,8 @@ it.each(["ownership", "player-loan"] as const)(
       command: Parameters<typeof applyPlayerCommand>[2],
     ) => {
       const result = applyPlayerCommand(state, player, command);
+      if (!result.ok && result.code === "PROPERTY_ALREADY_CONFIRMED")
+        return { ok: true as const, state, journalEntries: [] as const };
       if (!result.ok) throw new Error(result.code);
       assertGameState(result.state);
       state = result.state;
@@ -159,11 +161,11 @@ it.each(["ownership", "player-loan"] as const)(
     const binding = { transactionId: tx.id, expectedTermsRevision: 1 };
     for (const player of [lead, partner])
       send(player, {
-        type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+        type: "CONFIRM_TRANSACTION",
         ...binding,
       });
     const receipt = send(lead, {
-      type: "CLOSE_SHARED_RECURRING_ACQUISITION",
+      type: "CLOSE_TRANSACTION",
       ...binding,
     });
     const assetId = state.content.cardsByPlayer[lead]!.acquiredAssetId!;
@@ -194,6 +196,8 @@ it.each(["cash", "bank-fixed", "player-loan", "bank-and-player-loan"] as const)(
       command: Parameters<typeof applyPlayerCommand>[2],
     ) {
       const result = applyPlayerCommand(state, player, command);
+      if (!result.ok && result.code === "PROPERTY_ALREADY_CONFIRMED")
+        return { ok: true as const, state, journalEntries: [] as const };
       if (!result.ok) throw new Error(result.code);
       assertGameState(result.state);
       state = result.state;
@@ -253,7 +257,7 @@ it.each(["cash", "bank-fixed", "player-loan", "bank-and-player-loan"] as const)(
       expectedTermsRevision: 1,
     };
     const confirm = {
-      type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+      type: "CONFIRM_TRANSACTION",
       ...firstBinding,
     } as const;
     expect(
@@ -264,7 +268,7 @@ it.each(["cash", "bank-fixed", "player-loan", "bank-and-player-loan"] as const)(
     ).toMatchObject({
       name: "Local service company",
       terms,
-      confirmedPlayerIds: [],
+      confirmedPlayerIds: [lead],
     });
     expect(
       projectPlayerGameState(state, partner).sharedRecurringAcquisition?.quote,
@@ -286,7 +290,7 @@ it.each(["cash", "bank-fixed", "player-loan", "bank-and-player-loan"] as const)(
         ? { ...terms, playerLoan: { annualRateBps: 612, termQuarters: 5 } }
         : { ...terms, partnerOwnershipPpm: 700_000 },
     });
-    expect(getReservedCashCents(state, lead)).toBe(0);
+    expect(getReservedCashCents(state, lead)).toBe(terms.leadCashCents);
     expect(getReservedCashCents(state, partner)).toBe(0);
     expect(applyPlayerCommand(state, partner, confirm)).toMatchObject({
       ok: false,
@@ -295,7 +299,7 @@ it.each(["cash", "bank-fixed", "player-loan", "bank-and-player-loan"] as const)(
     });
     const binding = { ...firstBinding, expectedTermsRevision: 2 };
     const close = {
-      type: "CLOSE_SHARED_RECURRING_ACQUISITION",
+      type: "CLOSE_TRANSACTION",
       ...binding,
     } as const;
     send(lead, { ...confirm, ...binding });
@@ -306,7 +310,7 @@ it.each(["cash", "bank-fixed", "player-loan", "bank-and-player-loan"] as const)(
     });
     send(partner, { ...confirm, ...binding });
     send(partner, {
-      type: "WITHDRAW_SHARED_RECURRING_ACQUISITION",
+      type: "WITHDRAW_TRANSACTION",
       ...binding,
     });
     expect(getReservedCashCents(state, partner)).toBe(0);

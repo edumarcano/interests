@@ -4,6 +4,7 @@ import type {
   AcquireRecurringCommand,
   BusinessAuctionCommand,
   BusinessCapitalCommand,
+  ConsentTransactionCommand,
   ExpandBusinessCommandPayload,
   FundRecurringLoanCommand,
   JointPropertyCommand,
@@ -16,7 +17,6 @@ import type {
   SetFocusCommandPayload,
   SharedRecurringAcquisitionCommand,
   TradePublicMarketsCommandPayload,
-  TransactionId,
 } from "@interests/shared";
 import { expandBusinessAndAdvanceSpotlight } from "../finance/businessExpansion.js";
 import { applyPropertyCommand } from "../finance/propertyActions";
@@ -32,17 +32,14 @@ import { fundRecurringLoan } from "../opportunities/recurringLending";
 import { acquireRecurringOpportunity } from "../opportunities/recurringPurchase";
 import { applyBusinessAuctionCommand } from "../transactions/businessAuction";
 import { applyBusinessCapitalCommand } from "../transactions/businessCapital";
+import { applyConsentCommand } from "../transactions/consentDispatch";
 import { applyJointPropertyCommand } from "../transactions/jointProperty";
 import { applyPropertyAcquisitionCommand } from "../transactions/propertyAcquisition";
 import { applySharedRecurringAcquisitionCommand } from "../transactions/sharedRecurringAcquisition";
 import { type ActionResult, applyAction } from "./actions.js";
 import { applyCareerCommand } from "./career";
 import { recordPublicAction } from "./publicPosition";
-import {
-  advanceSpotlight,
-  beginRound,
-  cancelActiveTransactionAndAdvanceSpotlight,
-} from "./round.js";
+import { advanceSpotlight, beginRound } from "./round.js";
 
 export interface WireChooseObjectiveCommand {
   readonly type: "CHOOSE_OBJECTIVE";
@@ -62,11 +59,6 @@ export interface WireInvestigateOpportunityCommand {
   readonly opportunityId: string;
 }
 
-export interface WireCancelActiveTransactionCommand {
-  readonly type: "CANCEL_ACTIVE_TRANSACTION";
-  readonly transactionId: string;
-}
-
 export type WirePlayerCommand =
   | SellRecurringBusinessCommand
   | PropertyAcquisitionCommand
@@ -77,6 +69,7 @@ export type WirePlayerCommand =
   | BusinessAuctionCommand
   | JointPropertyCommand
   | BusinessCapitalCommand
+  | ConsentTransactionCommand
   | PropertyCommand
   | ExpandBusinessCommandPayload
   | SetFocusCommandPayload
@@ -86,8 +79,7 @@ export type WirePlayerCommand =
   | WireChooseObjectiveCommand
   | WireBeginRoundCommand
   | WirePassSpotlightCommand
-  | WireInvestigateOpportunityCommand
-  | WireCancelActiveTransactionCommand;
+  | WireInvestigateOpportunityCommand;
 
 /**
  * Pure engine player command adapter.
@@ -101,7 +93,7 @@ export type WirePlayerCommand =
  * - BEGIN_ROUND
  * - PASS_SPOTLIGHT
  * - INVESTIGATE_OPPORTUNITY
- * - CANCEL_ACTIVE_TRANSACTION
+ * - CONFIRM_TRANSACTION, WITHDRAW_TRANSACTION, CLOSE_TRANSACTION, CANCEL_TRANSACTION
  */
 export function applyPlayerCommand(
   state: GameState,
@@ -141,12 +133,13 @@ function dispatchPlayerCommand(
         wireCommand.opportunityId,
         wireCommand.quoteId,
       );
+    case "CONFIRM_TRANSACTION":
+    case "WITHDRAW_TRANSACTION":
+    case "CLOSE_TRANSACTION":
+    case "CANCEL_TRANSACTION":
+      return applyConsentCommand(state, actorPlayerId, wireCommand);
     case "OPEN_SHARED_RECURRING_ACQUISITION":
     case "REVISE_SHARED_RECURRING_ACQUISITION":
-    case "CONFIRM_SHARED_RECURRING_ACQUISITION":
-    case "WITHDRAW_SHARED_RECURRING_ACQUISITION":
-    case "CLOSE_SHARED_RECURRING_ACQUISITION":
-    case "CANCEL_SHARED_RECURRING_ACQUISITION":
       return applySharedRecurringAcquisitionCommand(
         state,
         actorPlayerId,
@@ -163,23 +156,12 @@ function dispatchPlayerCommand(
       return applyBusinessAuctionCommand(state, actorPlayerId, wireCommand);
     case "OPEN_PROPERTY_ACQUISITION":
     case "REVISE_PROPERTY_ACQUISITION":
-    case "CONFIRM_PROPERTY_ACQUISITION":
-    case "WITHDRAW_PROPERTY_ACQUISITION":
-    case "CLOSE_PROPERTY_ACQUISITION":
-    case "CANCEL_PROPERTY_ACQUISITION":
       return applyPropertyAcquisitionCommand(state, actorPlayerId, wireCommand);
     case "OPEN_JOINT_PROPERTY":
     case "REVISE_JOINT_PROPERTY":
-    case "CONFIRM_JOINT_PROPERTY":
-    case "WITHDRAW_JOINT_PROPERTY":
-    case "CLOSE_JOINT_PROPERTY":
-    case "CANCEL_JOINT_PROPERTY":
       return applyJointPropertyCommand(state, actorPlayerId, wireCommand);
     case "OPEN_BUSINESS_CAPITAL":
     case "REVISE_BUSINESS_CAPITAL":
-    case "CONFIRM_BUSINESS_CAPITAL":
-    case "WITHDRAW_BUSINESS_CAPITAL":
-    case "CLOSE_BUSINESS_CAPITAL":
     case "OFFER_BUSINESS_LOAN":
     case "SELECT_BUSINESS_LOAN":
     case "WITHDRAW_BUSINESS_LOAN":
@@ -253,25 +235,6 @@ function dispatchPlayerCommand(
         state,
         actorPlayerId,
         wireCommand.opportunityId,
-      );
-    }
-
-    case "CANCEL_ACTIVE_TRANSACTION": {
-      if (
-        typeof wireCommand.transactionId !== "string" ||
-        !wireCommand.transactionId
-      ) {
-        return {
-          ok: false,
-          state,
-          code: "INVALID_ACTION",
-          journalEntries: [],
-        };
-      }
-      return cancelActiveTransactionAndAdvanceSpotlight(
-        state,
-        actorPlayerId,
-        wireCommand.transactionId as TransactionId,
       );
     }
 

@@ -154,7 +154,9 @@ To rerun the focused evidence, use `pnpm test packages/engine/src/objectives/ord
 
 ## M8 legacy transaction retirement
 
-The M6 `cash-business-purchase` transaction machine and `q1-business-diagnostic` setup are retired. Ordinary matches, server recovery, and finance acceptance use Standard V1 recurring cards and the active M7 consent transactions. Shared active-transaction cancellation remains available to those machines. Compatibility is engine `0.0.18`, shared `0.0.19`, rules `0.0.13`, and persistence `0.0.15`.
+The M6 `cash-business-purchase` transaction machine and `q1-business-diagnostic` setup are retired. Ordinary matches, server recovery, and finance acceptance use Standard V1 recurring cards and the active M7 consent transactions.
+
+The four consent deals now share one coordinator. The initiator is confirmed when the proposal is opened or revised and that confirmation is legal, including after the initiator selects or withdraws a chosen business loan or equity offer. Counterparties still confirm, and the initiator still closes. Clients send `CONFIRM_TRANSACTION`, `WITHDRAW_TRANSACTION`, `CLOSE_TRANSACTION`, and `CANCEL_TRANSACTION`. A sealed auction still cancels through `CANCEL_TRANSACTION` without a terms revision. `PURSUE_FINALE` can close a qualifying founder expansion or shared recurring acquisition. Dead progress counters and the test-only objective-evidence override are removed; public-market disposal records and the accepted anti-gaming basis rules remain. Compatibility is engine `0.0.19`, shared `0.0.20`, rules `0.0.13`, and persistence `0.0.16`.
 
 ## M7 completion and M8 handoff
 

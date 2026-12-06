@@ -227,16 +227,11 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
     (player) => player.playerId === tx.leadPlayerId,
   );
   async function respond(
-    command: Extract<
-      SharedRecurringAcquisitionCommand,
-      {
-        type:
-          | "CLOSE_SHARED_RECURRING_ACQUISITION"
-          | "CANCEL_SHARED_RECURRING_ACQUISITION"
-          | "CONFIRM_SHARED_RECURRING_ACQUISITION"
-          | "WITHDRAW_SHARED_RECURRING_ACQUISITION";
-      }
-    >["type"],
+    command:
+      | "CLOSE_TRANSACTION"
+      | "CANCEL_TRANSACTION"
+      | "CONFIRM_TRANSACTION"
+      | "WITHDRAW_TRANSACTION",
   ) {
     if (!tx) return;
     setPending(true);
@@ -296,6 +291,7 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
         </p>
       )}
       <p>{tx.confirmedPlayerIds.length} of 2 participants confirmed.</p>
+      {isLead && isConfirmed && <p>Confirmed (initiator).</p>}
       {!isConfirmed && match.self.availableCashCents < ownContribution && (
         <p>You need {money(ownContribution)} in unreserved cash to confirm.</p>
       )}
@@ -308,11 +304,7 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
           (!isConfirmed && match.self.availableCashCents < ownContribution)
         }
         onClick={() =>
-          respond(
-            isConfirmed
-              ? "WITHDRAW_SHARED_RECURRING_ACQUISITION"
-              : "CONFIRM_SHARED_RECURRING_ACQUISITION",
-          )
+          respond(isConfirmed ? "WITHDRAW_TRANSACTION" : "CONFIRM_TRANSACTION")
         }
       >
         {isConfirmed ? "Withdraw confirmation" : "Confirm shared purchase"}
@@ -323,7 +315,7 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
             type="button"
             className="btn-primary"
             disabled={isPaused || pending || tx.confirmedPlayerIds.length !== 2}
-            onClick={() => respond("CLOSE_SHARED_RECURRING_ACQUISITION")}
+            onClick={() => respond("CLOSE_TRANSACTION")}
           >
             Close shared purchase
           </button>
@@ -331,7 +323,7 @@ export function SharedRecurringAcquisitionPanel(props: Props) {
             type="button"
             className="btn-secondary"
             disabled={isPaused || pending}
-            onClick={() => respond("CANCEL_SHARED_RECURRING_ACQUISITION")}
+            onClick={() => respond("CANCEL_TRANSACTION")}
           >
             Cancel shared purchase
           </button>

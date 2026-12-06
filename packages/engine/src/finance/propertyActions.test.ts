@@ -401,21 +401,10 @@ describe("M7 bank and property production commands", () => {
     ).toBe(false);
     // Actor is Q2's fourth spotlight: the sale settles Q2 immediately.
     expect(state.currentQuarter).toBe(3);
-    expect(
-      state.progress.byPlayer[actor]!.realizedGainsCents -
-        before.progress.byPlayer[actor]!.realizedGainsCents,
-    ).toBe(
-      (before.finance.assetsById[bought.asset.id] as PropertyAsset)
-        .marketValueCents -
-        bought.asset.marketValueCents -
-        bought.quote.feeCents -
-        quote.saleFeeCents -
-        bankPayoff(before, before.finance.loansById[bought.loan.id]!)
-          .interestCents,
-    );
-    expect(
-      state.progress.byPlayer[actor]!.profitableDisposalAssetIds,
-    ).not.toContain(bought.asset.id);
+    const sale = state.progress.byPlayer[actor]!.disposalEvidence?.at(-1);
+    expect(sale?.underlyingAssetId).toBe(bought.asset.id);
+    expect(sale?.category).toBe("property");
+    expect(sale?.saleFeesCents).toBe(quote.saleFeeCents);
     expect(
       state.progress.byPlayer[actor]!.quarters.at(-1)!.sourcesById[
         `asset:${bought.asset.id}`

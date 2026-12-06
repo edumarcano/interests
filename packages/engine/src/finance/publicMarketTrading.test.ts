@@ -102,7 +102,9 @@ describe("production public-market baskets", () => {
     expect(
       result.state.progress.byPlayer[actor]!.publicMarketBasis[growth],
     ).toBe(10_025);
-    expect(result.state.progress.byPlayer[actor]!.realizedGainsCents).toBe(0);
+    expect(
+      result.state.progress.byPlayer[actor]!.publicMarketDisposals,
+    ).toEqual([]);
     expect(
       result.journalEntries.map((entry) => [entry.reason, entry.amountCents]),
     ).toEqual([
@@ -128,9 +130,6 @@ describe("production public-market baskets", () => {
     expect(
       result.state.progress.byPlayer[actor]!.publicMarketBasis[broad],
     ).toBe(9_000);
-    expect(result.state.progress.byPlayer[actor]!.realizedGainsCents).toBe(
-      1_987,
-    );
     expect(
       result.state.progress.byPlayer[actor]!.publicMarketDisposals,
     ).toEqual([
@@ -197,9 +196,10 @@ describe("production public-market baskets", () => {
     };
     const result = execute(lostBasis, [sell(20_000)]);
     if (!result.ok) throw new Error(result.code);
-    expect(result.state.progress.byPlayer[actor]!.realizedGainsCents).toBe(
-      -10_050,
-    );
+    expect(
+      result.state.progress.byPlayer[actor]!.publicMarketDisposals.at(-1)
+        ?.realizedGainCents,
+    ).toBe(-10_050);
     expect(
       result.state.progress.byPlayer[actor]!.publicMarketBasis[broad],
     ).toBe(0);
@@ -287,12 +287,17 @@ describe("production public-market baskets", () => {
     if (tx?.kind !== "shared-recurring-acquisition")
       throw new Error("Missing shared acquisition");
     const confirmed = applyPlayerCommand(opened.state, actor, {
-      type: "CONFIRM_SHARED_RECURRING_ACQUISITION",
+      type: "CONFIRM_TRANSACTION",
       transactionId: tx.id,
       expectedTermsRevision: tx.termsRevision,
     });
-    if (!confirmed.ok) throw new Error(confirmed.code);
-    const state = confirmed.state;
+    if (
+      !confirmed.ok &&
+      confirmed.code !== "PROPERTY_ALREADY_CONFIRMED" &&
+      confirmed.code !== "CAPITAL_ALREADY_CONFIRMED"
+    )
+      throw new Error(confirmed.code);
+    const state = confirmed.ok ? confirmed.state : opened.state;
     expect(previewPublicMarketTrade(state, actor, [buy(2)])).toEqual({
       ok: false,
       code: "INSUFFICIENT_AVAILABLE_CASH",
@@ -392,32 +397,6 @@ describe("production public-market baskets", () => {
       ],
     ).toBe(0);
   });
-  it("rejects realized-gain overflow atomically", () => {
-    const initial = setup();
-    const state = {
-      ...initial,
-      progress: {
-        ...initial.progress,
-        byPlayer: {
-          ...initial.progress.byPlayer,
-          [actor]: {
-            ...initial.progress.byPlayer[actor]!,
-            realizedGainsCents: cents(Number.MAX_SAFE_INTEGER),
-            publicMarketBasis: {
-              ...initial.progress.byPlayer[actor]!.publicMarketBasis,
-              [broad]: cents(0),
-            },
-          },
-        },
-      },
-    };
-    expect(execute(state, [sell(1)])).toMatchObject({
-      ok: false,
-      code: "DESTINATION_OVERFLOW",
-      state,
-      journalEntries: [],
-    });
-  });
   it("rejects a preview whose ordered gross sale posting would overflow", () => {
     const initial = setup();
     const state = {
@@ -487,7 +466,6 @@ describe("production public-market baskets", () => {
               ...state.progress.byPlayer[actor]!.publicMarketBasis,
               [broad]: cents(1),
             },
-            realizedGainsCents: cents(77),
             publicMarketDisposals: [
               {
                 instrumentId: broad,

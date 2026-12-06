@@ -27,10 +27,49 @@ export const InvestigateOpportunityPayloadSchema = z
   })
   .strict();
 
-export const CancelActiveTransactionPayloadSchema = z
+export const ConfirmTransactionPayloadSchema = z
   .object({
-    type: z.literal("CANCEL_ACTIVE_TRANSACTION"),
-    transactionId: z.string().min(1).max(64),
+    type: z.literal("CONFIRM_TRANSACTION"),
+    transactionId: z.string().min(1).max(128),
+    expectedTermsRevision: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER),
+  })
+  .strict();
+export const WithdrawTransactionPayloadSchema = z
+  .object({
+    type: z.literal("WITHDRAW_TRANSACTION"),
+    transactionId: z.string().min(1).max(128),
+    expectedTermsRevision: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER),
+  })
+  .strict();
+export const CloseTransactionPayloadSchema = z
+  .object({
+    type: z.literal("CLOSE_TRANSACTION"),
+    transactionId: z.string().min(1).max(128),
+    expectedTermsRevision: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER),
+  })
+  .strict();
+export const CancelTransactionPayloadSchema = z
+  .object({
+    type: z.literal("CANCEL_TRANSACTION"),
+    transactionId: z.string().min(1).max(128),
+    expectedTermsRevision: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional(),
   })
   .strict();
 
@@ -292,6 +331,7 @@ export const PursueFinalePayloadSchema = z
       AcquireRecurringPayloadSchema,
       FundRecurringLoanPayloadSchema,
       ExpandBusinessPayloadSchema,
+      CloseTransactionPayloadSchema,
       z.object({ type: z.literal("CONFIRM_INDEPENDENCE") }).strict(),
     ]),
   })
@@ -315,30 +355,6 @@ export const PlayerCommandPayloadSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
-      type: z.literal("CONFIRM_PROPERTY_ACQUISITION"),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("WITHDRAW_PROPERTY_ACQUISITION"),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("CLOSE_PROPERTY_ACQUISITION"),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("CANCEL_PROPERTY_ACQUISITION"),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
-  z
-    .object({
       type: z.literal("OPEN_SHARED_RECURRING_ACQUISITION"),
       terms: SharedRecurringAcquisitionTermsSchema,
     })
@@ -350,43 +366,8 @@ export const PlayerCommandPayloadSchema = z.discriminatedUnion("type", [
       terms: SharedRecurringAcquisitionTermsSchema,
     })
     .strict(),
-  z
-    .object({
-      type: z.enum([
-        "CONFIRM_SHARED_RECURRING_ACQUISITION",
-        "WITHDRAW_SHARED_RECURRING_ACQUISITION",
-        "CLOSE_SHARED_RECURRING_ACQUISITION",
-        "CANCEL_SHARED_RECURRING_ACQUISITION",
-      ]),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
   JointPropertyOpenSchema,
   JointPropertyReviseSchema,
-  z
-    .object({
-      type: z.literal("CONFIRM_JOINT_PROPERTY"),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("WITHDRAW_JOINT_PROPERTY"),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("CLOSE_JOINT_PROPERTY"),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("CANCEL_JOINT_PROPERTY"),
-      ...JointPropertyBoundFields,
-    })
-    .strict(),
   z
     .object({
       type: z.literal("OFFER_BUSINESS_EQUITY"),
@@ -424,7 +405,7 @@ export const PlayerCommandPayloadSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("RESPOND_BUSINESS_AUCTION"),
-      transactionId: transactionKey,
+      transactionId: z.string().min(1).max(128),
       bidCents: positiveCents.nullable(),
     })
     .strict(),
@@ -471,15 +452,10 @@ export const PlayerCommandPayloadSchema = z.discriminatedUnion("type", [
       terms: BusinessCapitalTermsSchema,
     })
     .strict(),
-  z
-    .object({ type: z.literal("CONFIRM_BUSINESS_CAPITAL"), ...termsBinding })
-    .strict(),
-  z
-    .object({ type: z.literal("WITHDRAW_BUSINESS_CAPITAL"), ...termsBinding })
-    .strict(),
-  z
-    .object({ type: z.literal("CLOSE_BUSINESS_CAPITAL"), ...termsBinding })
-    .strict(),
+  ConfirmTransactionPayloadSchema,
+  WithdrawTransactionPayloadSchema,
+  CloseTransactionPayloadSchema,
+  CancelTransactionPayloadSchema,
   ExpandBusinessPayloadSchema,
   TradePublicMarketsPayloadSchema,
   AcceptCareerOfferPayloadSchema,
@@ -527,7 +503,6 @@ export const PlayerCommandPayloadSchema = z.discriminatedUnion("type", [
   BeginRoundPayloadSchema,
   PassSpotlightPayloadSchema,
   InvestigateOpportunityPayloadSchema,
-  CancelActiveTransactionPayloadSchema,
 ]);
 
 export const PlayerCommandEnvelopeSchema = z

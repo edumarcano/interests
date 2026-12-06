@@ -145,12 +145,12 @@ describe("player command adapter", () => {
     const stranger = playerIds.find((id) => id !== seller)!;
     expect(
       applyPlayerCommand(before, stranger, {
-        type: "CANCEL_ACTIVE_TRANSACTION",
+        type: "CANCEL_TRANSACTION",
         transactionId: tx.id,
       }),
     ).toMatchObject({ ok: false, state: before, journalEntries: [] });
     const cancelled = applyPlayerCommand(before, seller, {
-      type: "CANCEL_ACTIVE_TRANSACTION",
+      type: "CANCEL_TRANSACTION",
       transactionId: tx.id,
     });
     expect(cancelled.ok).toBe(true);

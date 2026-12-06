@@ -60,7 +60,7 @@ it("shows the exact payer and cash effect to a co-owner and binds confirmation t
   );
   await waitFor(() =>
     expect(send).toHaveBeenCalledWith({
-      type: "CONFIRM_JOINT_PROPERTY",
+      type: "CONFIRM_TRANSACTION",
       transactionId: "transaction-1",
       expectedTermsRevision: 3,
     }),
@@ -86,7 +86,7 @@ it("permits the initiator to cancel or revise, but gates close on unanimity and 
     screen.getByRole("button", { name: "Cancel shared property agreement" }),
   );
   expect(send).toHaveBeenCalledWith({
-    type: "CANCEL_JOINT_PROPERTY",
+    type: "CANCEL_TRANSACTION",
     transactionId: "transaction-1",
     expectedTermsRevision: 3,
   });

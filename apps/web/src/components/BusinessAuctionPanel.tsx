@@ -97,7 +97,7 @@ export function BusinessAuctionPanel({
               disabled={disabled}
               onClick={() =>
                 void send({
-                  type: "CANCEL_ACTIVE_TRANSACTION",
+                  type: "CANCEL_TRANSACTION",
                   transactionId: auction.id,
                 })
               }

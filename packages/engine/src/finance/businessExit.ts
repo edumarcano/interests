@@ -14,7 +14,6 @@ import {
   playerCashAccount,
 } from "./account";
 import { bankPayoff, roundedRatio } from "./bank";
-import { calculateBusinessEquity } from "./business";
 import { FinanceDecimal } from "./decimal";
 import type { JournalEntry } from "./journal";
 import { type Cents, cents, isNonNegativeCents } from "./money";
@@ -303,14 +302,6 @@ export function draftMatchedBusinessExit(
           amountCents: quote.proceedsByPlayer[owner]!,
           reason: "npc-business-sale-proceeds",
         });
-    const fullEquity = calculateBusinessEquity(
-      asset,
-      state.finance.loansById,
-    ).equityValueCents;
-    const references = allocateProportionalCents(
-      cents(Math.abs(fullEquity)),
-      asset.ownershipByPlayerPpm,
-    );
     const gross = allocateProportionalCents(
       quote.grossConsiderationCents,
       asset.ownershipByPlayerPpm,
@@ -355,10 +346,6 @@ export function draftMatchedBusinessExit(
         gross[owner]!,
         disposal.disposedSlices,
       );
-      const refSlices = allocateStakeSliceCents(
-        references[owner]!,
-        disposal.disposedSlices,
-      );
       const feeSlices = allocateStakeSliceCents(
         fees[owner]!,
         disposal.disposedSlices,
@@ -372,12 +359,6 @@ export function draftMatchedBusinessExit(
       byPlayer[owner] = {
         ...progress,
         assetsById,
-        realizedGainsCents: cents(
-          new FinanceDecimal(progress.realizedGainsCents)
-            .plus(quote.proceedsByPlayer[owner]!)
-            .minus(disposal.removedCostCents)
-            .toNumber(),
-        ),
         disposalEvidence: [
           ...(progress.disposalEvidence ?? []),
           ...disposal.disposedSlices.map((slice, index) => ({
@@ -403,23 +384,6 @@ export function draftMatchedBusinessExit(
             referenceProceedsCents: null,
             economicSubstance: "genuine" as const,
             ownershipUnits: slice.ownershipPpm,
-          })),
-        ],
-        disposals: [
-          ...progress.disposals,
-          ...disposal.disposedSlices.map((slice, index) => ({
-            assetId: asset.id,
-            category: "business" as const,
-            counterpartyPlayerId: null,
-            transactionId,
-            acquiredQuarter: slice.acquiredQuarter,
-            soldQuarter: state.currentQuarter,
-            proceedsCents: slice.netProceedsCents,
-            grossProceedsCents: grossSlices[index]!,
-            costCents: slice.costCents,
-            referenceEquityCents: cents(
-              fullEquity < 0 ? -refSlices[index]! : refSlices[index]!,
-            ),
           })),
         ],
         labor:

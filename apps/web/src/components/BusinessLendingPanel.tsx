@@ -168,8 +168,8 @@ export function BusinessLendingPanel({
           onClick={() =>
             void send({
               type: invitation.confirmed
-                ? "WITHDRAW_BUSINESS_CAPITAL"
-                : "CONFIRM_BUSINESS_CAPITAL",
+                ? "WITHDRAW_TRANSACTION"
+                : "CONFIRM_TRANSACTION",
               ...binding,
             })
           }
