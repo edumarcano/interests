@@ -8,7 +8,7 @@
    ```
 2. Deploy the Worker and SQLite-backed `GameRoom` Durable Object:
    ```bash
-   pnpm --filter @interests/worker deploy
+   pnpm --filter @interests/worker run deploy
    ```
 3. Note the deployed Worker URL (e.g., `https://interests-v2-worker.<subdomain>.workers.dev`).
 
@@ -23,7 +23,7 @@
 
 Update `ALLOWED_ORIGIN` in [apps/worker/wrangler.toml](../apps/worker/wrangler.toml) (or via `wrangler secret put` / dashboard vars) to your exact Vercel origin, then re-deploy the Worker:
 ```bash
-pnpm --filter @interests/worker deploy
+pnpm --filter @interests/worker run deploy
 ```
 
 ## 4. Playtest Gate (Before Adding Any New Features)
