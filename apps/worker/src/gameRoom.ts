@@ -5,6 +5,7 @@ import {
   type GameState,
   getNextAlarmMs,
   projectRoomSnapshot,
+  removePlayer,
   resolveExpiredTimers,
   setPlayerConnected,
 } from "@interests/v2-engine";
@@ -214,6 +215,11 @@ export class GameRoom {
     );
   }
 
+  private deleteSeatToken(token: string): void {
+    this.ensureSchema();
+    this.ctx.storage.sql.exec("DELETE FROM seat_tokens WHERE token = ?", token);
+  }
+
   private wipeRoom(): void {
     this.ensureSchema();
     this.ctx.storage.sql.exec("DELETE FROM room_state");
@@ -375,6 +381,63 @@ export class GameRoom {
       });
     }
 
+    if (request.method === "POST" && url.pathname === "/leave") {
+      const record = this.loadRoom();
+      if (!record) {
+        return new Response(JSON.stringify({ error: "ROOM_NOT_FOUND" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const body = (await request.json()) as { seatToken?: string };
+      const token =
+        typeof body.seatToken === "string" ? body.seatToken.trim() : "";
+      const playerId = Object.hasOwn(record.seatTokens, token)
+        ? record.seatTokens[token]
+        : undefined;
+      if (!playerId) {
+        return new Response(JSON.stringify({ error: "INVALID_TOKEN" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const removed = removePlayer(record.state, playerId);
+      if (!removed.ok) {
+        return new Response(
+          JSON.stringify({
+            error: removed.error.code,
+            message: removed.error.message,
+          }),
+          {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+
+      for (const existingWs of this.ctx.getWebSockets(playerId)) {
+        try {
+          existingWs.close(1000, "Left lobby");
+        } catch {
+          // Ignore close errors.
+        }
+      }
+
+      this.deleteSeatToken(token);
+      const nextSeatTokens = { ...record.seatTokens };
+      delete nextSeatTokens[token];
+      const updatedRecord: RoomRecord = {
+        ...record,
+        seatTokens: nextSeatTokens,
+      };
+      await this.applyStateUpdate(updatedRecord, removed.state, now);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     if (request.method === "GET" && url.pathname === "/ws") {
       const upgradeHeader = request.headers.get("Upgrade");
       if (upgradeHeader?.toLowerCase() !== "websocket") {
@@ -385,7 +448,9 @@ export class GameRoom {
         return new Response("Room not found", { status: 404 });
       }
       const token = url.searchParams.get("token")?.trim() ?? "";
-      const playerId = record.seatTokens[token];
+      const playerId = Object.hasOwn(record.seatTokens, token)
+        ? record.seatTokens[token]
+        : undefined;
       if (!playerId) {
         return new Response("Invalid seat token", { status: 401 });
       }

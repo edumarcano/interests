@@ -94,7 +94,11 @@ class FakeRoomSql {
       return { toArray: () => [] };
     }
     if (normalized.startsWith("DELETE FROM seat_tokens")) {
-      this.seatTokens.clear();
+      if (bindings.length === 1) {
+        this.seatTokens.delete(bindings[0] as string);
+      } else {
+        this.seatTokens.clear();
+      }
       return { toArray: () => [] };
     }
     throw new Error(`Unexpected SQL query in test harness: ${normalized}`);
@@ -305,6 +309,74 @@ describe("room codes & worker HTTP API", () => {
       env,
     );
     expect(missingWsToken.status).toBe(401);
+
+    // Malformed percent-encoding returns 400 instead of unhandled URIError 500
+    const badEncodingJoin = await worker.fetch(
+      new Request("https://worker.test/api/rooms/%E0%A4%A/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: "Bad" }),
+      }),
+      env,
+    );
+    expect(badEncodingJoin.status).toBe(400);
+
+    const badEncodingWs = await worker.fetch(
+      new Request("https://worker.test/api/rooms/%ZZ/ws?token=abc", {
+        headers: { Upgrade: "websocket" },
+      }),
+      env,
+    );
+    expect(badEncodingWs.status).toBe(400);
+
+    // Prototype token lookup returns 401 instead of 500
+    const protoTokenWs = await worker.fetch(
+      new Request(
+        `https://worker.test/api/rooms/${created.code}/ws?token=toString`,
+        {
+          headers: { Upgrade: "websocket" },
+        },
+      ),
+      env,
+    );
+    expect(protoTokenWs.status).toBe(401);
+
+    // Disallowed Origin header on WS upgrade returns 403
+    const badOriginWs = await worker.fetch(
+      new Request(
+        `https://worker.test/api/rooms/${created.code}/ws?token=${created.seatToken}`,
+        {
+          headers: {
+            Upgrade: "websocket",
+            Origin: "https://evil.example",
+          },
+        },
+      ),
+      env,
+    );
+    expect(badOriginWs.status).toBe(403);
+
+    // Leaving the lobby frees the seat and transfers host to Bob
+    const leaveRes = await worker.fetch(
+      new Request(`https://worker.test/api/rooms/${created.code}/leave`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seatToken: created.seatToken }),
+      }),
+      env,
+    );
+    expect(leaveRes.status).toBe(200);
+    // Token is invalidated after leaving
+    const reusedTokenWs = await worker.fetch(
+      new Request(
+        `https://worker.test/api/rooms/${created.code}/ws?token=${created.seatToken}`,
+        {
+          headers: { Upgrade: "websocket" },
+        },
+      ),
+      env,
+    );
+    expect(reusedTokenWs.status).toBe(401);
   });
 });
 

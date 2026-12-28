@@ -1,3 +1,19 @@
+export function isOriginAllowed(
+  request: Request,
+  allowedOriginConfig: string | undefined,
+): boolean {
+  const origin = request.headers.get("Origin");
+  const config = (allowedOriginConfig ?? "*").trim();
+  if (config === "*" || !origin) {
+    return true;
+  }
+  const allowedList = config
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  return allowedList.includes(origin);
+}
+
 export function getCorsHeaders(
   request: Request,
   allowedOriginConfig: string | undefined,

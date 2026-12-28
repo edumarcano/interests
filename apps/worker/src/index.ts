@@ -3,7 +3,7 @@ import {
   JOIN_ROOM_REQUEST_SCHEMA,
 } from "@interests/v2-protocol";
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from "./code";
-import { getCorsHeaders, jsonResponse } from "./cors";
+import { getCorsHeaders, isOriginAllowed, jsonResponse } from "./cors";
 import { GameRoom, type GameRoomEnv } from "./gameRoom";
 
 export { GameRoom };
@@ -17,6 +17,14 @@ const MAX_ROOM_CODE_ATTEMPTS = 10;
 async function readJsonBody(request: Request): Promise<unknown> {
   try {
     return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+function safeDecodeRoomCode(raw: string): string | null {
+  try {
+    return normalizeRoomCode(decodeURIComponent(raw));
   } catch {
     return null;
   }
@@ -86,8 +94,8 @@ export default {
 
     const joinMatch = /^\/api\/rooms\/([^/]+)\/join$/.exec(url.pathname);
     if (request.method === "POST" && joinMatch?.[1]) {
-      const code = normalizeRoomCode(decodeURIComponent(joinMatch[1]));
-      if (!isValidRoomCode(code)) {
+      const code = safeDecodeRoomCode(joinMatch[1]);
+      if (!code || !isValidRoomCode(code)) {
         return jsonResponse(
           {
             error: "INVALID_ROOM_CODE",
@@ -122,10 +130,48 @@ export default {
       return jsonResponse(data, joinResponse.status, cors);
     }
 
+    const leaveMatch = /^\/api\/rooms\/([^/]+)\/leave$/.exec(url.pathname);
+    if (request.method === "POST" && leaveMatch?.[1]) {
+      const code = safeDecodeRoomCode(leaveMatch[1]);
+      if (!code || !isValidRoomCode(code)) {
+        return jsonResponse(
+          {
+            error: "INVALID_ROOM_CODE",
+            message: "Room code must be 4 valid characters",
+          },
+          400,
+          cors,
+        );
+      }
+      const body = (await readJsonBody(request)) as {
+        seatToken?: unknown;
+      } | null;
+      const seatToken =
+        typeof body?.seatToken === "string" ? body.seatToken.trim() : "";
+      if (!seatToken) {
+        return jsonResponse(
+          { error: "INVALID_TOKEN", message: "Missing seat token" },
+          401,
+          cors,
+        );
+      }
+      const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(code));
+      const leaveResponse = await stub.fetch("https://room.internal/leave", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seatToken }),
+      });
+      const data = await leaveResponse.json();
+      return jsonResponse(data, leaveResponse.status, cors);
+    }
+
     const wsMatch = /^\/api\/rooms\/([^/]+)\/ws$/.exec(url.pathname);
     if (request.method === "GET" && wsMatch?.[1]) {
-      const code = normalizeRoomCode(decodeURIComponent(wsMatch[1]));
-      if (!isValidRoomCode(code)) {
+      if (!isOriginAllowed(request, env.ALLOWED_ORIGIN)) {
+        return new Response("Forbidden origin", { status: 403, headers: cors });
+      }
+      const code = safeDecodeRoomCode(wsMatch[1]);
+      if (!code || !isValidRoomCode(code)) {
         return new Response("Invalid room code", {
           status: 400,
           headers: cors,
