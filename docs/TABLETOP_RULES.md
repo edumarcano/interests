@@ -104,7 +104,7 @@ Shuffle 2 copies of the deck (32 cards total) at match start; if the draw pile e
 | `rent-studio` | Downtown Studio | $35k | +$6k | +$8k | +$5k | $21k |
 | `rent-duplex` | Elm Street Duplex | $40k | +$7k | +$9k | +$6k | $24k |
 | `rent-cottage` | Parkside Cottage | $40k | +$7k | +$9k | +$6k | $24k |
-| `rent-townhome` | Brick Row Townhome | $45k | +$7k | +$9k | +$7k | $27k |
+| `rent-townhome` | Brick Row Townhome | $45k | +$7k | +$9k | +$6k | $27k |
 | `rent-garage` | Storage Bay Block | $45k | +$8k | +$10k | +$7k | $27k |
 | `rent-triplex` | Corner Triplex | $50k | +$8k | +$10k | +$7k | $30k |
 | `rent-loft` | Warehouse Loft | $50k | +$9k | +$11k | +$8k | $30k |
