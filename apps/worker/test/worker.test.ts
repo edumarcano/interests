@@ -356,7 +356,22 @@ describe("room codes & worker HTTP API", () => {
     );
     expect(badOriginWs.status).toBe(403);
 
-    // Leaving the lobby frees the seat and transfers host to Bob
+    // Allowed Origin header passes origin guard
+    const goodOriginWs = await worker.fetch(
+      new Request(
+        `https://worker.test/api/rooms/${created.code}/ws?token=${created.seatToken}`,
+        {
+          headers: {
+            Upgrade: "websocket",
+            Origin: "https://play.interests.app",
+          },
+        },
+      ),
+      env,
+    );
+    expect(goodOriginWs.status).not.toBe(403);
+
+    // Leaving the lobby frees the seat and invalidates token
     const leaveRes = await worker.fetch(
       new Request(`https://worker.test/api/rooms/${created.code}/leave`, {
         method: "POST",
@@ -479,6 +494,64 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
         afterDc.snapshot.players.find((p) => p.id === p3.playerId)?.connected,
       ).toBe(false);
     }
+
+    // Post-start /leave returns 409
+    const lateLeave = await h.room.fetch(
+      new Request("https://room.internal/leave", {
+        method: "POST",
+        body: JSON.stringify({ seatToken: p2.seatToken }),
+      }),
+    );
+    expect(lateLeave.status).toBe(409);
+  });
+
+  it("transfers host on lobby leave, closes socket, and wipes empty lobby", async () => {
+    const h = createRoomHarness();
+    const p1 = (await (
+      await h.room.fetch(
+        new Request("https://room.internal/init", {
+          method: "POST",
+          body: JSON.stringify({ code: "LEAV", displayName: "Alice" }),
+        }),
+      )
+    ).json()) as RoomJoinResponse;
+    const p2 = (await (
+      await h.room.fetch(
+        new Request("https://room.internal/join", {
+          method: "POST",
+          body: JSON.stringify({ displayName: "Bob" }),
+        }),
+      )
+    ).json()) as RoomJoinResponse;
+
+    const c1 = await h.connect(p1.seatToken);
+    const c2 = await h.connect(p2.seatToken);
+
+    const leave1 = await h.room.fetch(
+      new Request("https://room.internal/leave", {
+        method: "POST",
+        body: JSON.stringify({ seatToken: p1.seatToken }),
+      }),
+    );
+    expect(leave1.status).toBe(200);
+    expect(c1.socket.closed).toBe(true);
+    const snap = c2.socket.lastMessage();
+    expect(snap?.type).toBe("SNAPSHOT");
+    if (snap?.type === "SNAPSHOT") {
+      expect(snap.snapshot.hostPlayerId).toBe(p2.playerId);
+      expect(snap.snapshot.players).toHaveLength(1);
+    }
+
+    const leave2 = await h.room.fetch(
+      new Request("https://room.internal/leave", {
+        method: "POST",
+        body: JSON.stringify({ seatToken: p2.seatToken }),
+      }),
+    );
+    expect(leave2.status).toBe(200);
+    expect(h.sql.roomStateRow).toBeNull();
+    expect(h.sql.seatTokens.size).toBe(0);
+    expect(h.getAlarm()).toBeNull();
   });
 
   it("drives 15s auction (with 3s anti-snipe), 45s AFK, and 10s Round Slip via single Alarm API", async () => {

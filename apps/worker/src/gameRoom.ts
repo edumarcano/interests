@@ -425,6 +425,14 @@ export class GameRoom {
       }
 
       this.deleteSeatToken(token);
+      if (removed.state.players.length === 0) {
+        this.wipeRoom();
+        await this.ctx.storage.deleteAlarm();
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       const nextSeatTokens = { ...record.seatTokens };
       delete nextSeatTokens[token];
       const updatedRecord: RoomRecord = {
