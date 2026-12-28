@@ -146,17 +146,17 @@ Shuffle **2 copies of the 16 Deeds (32 cards)** together with **2 copies of the 
 | `biz-hotel` | Boutique Inn | Downtown | $70k | +$10k | +$14k | −$4k | $35k |
 | `biz-logistics` | Regional Courier Co. | Harbor | $75k | +$10k | +$14k | −$4k | $38k |
 
-### Event & Twist Cards (8 Cards — 50% Pressure, 50% Opportunity)
+### Event & Twist Cards (8 Cards — 4 Table-Wide, 4 Active-Player / Targeted)
 
 | ID | Headline | Type | Plain-English Effect |
 | :--- | :--- | :--- | :--- |
-| `evt-roof-repair` | Roof & Plumbing Bill | Cash Pressure | Every player pays **$4k per Rental Deed** owned (cash, then auto-sells Index Shares; never forces deed sale). |
-| `evt-tax-audit` | Property Tax Bill | Cash Pressure | Every player pays **$3k per Deed** owned (Rentals + Businesses; cash, then Index auto-sell). |
-| `evt-supply-spike` | Supply Shortage | Cash Pressure | Every player pays **$5k per Business Deed** owned (cash, then Index auto-sell). |
-| `evt-credit-squeeze` | Credit Tightening | Leverage Pressure | Every player with an **unpaid borrowed loan** pays an immediate **$5k** fee; debt-free players collect **+$4k**. |
-| `evt-street-fair` | Street Festival | Opportunity | Every player collects **+$5k per Business Deed** owned right now. |
-| `evt-flash-dip` | Flash Market Dip | Active Choice | Active player may buy **1–3 Index Fund shares at $6k each** right now, or Skip. |
+| `evt-tax-audit` | Property Tax Bill | Table Pressure | Every player pays **$3k per Deed** owned (Rentals + Businesses; cash, then Index auto-sell). |
+| `evt-credit-squeeze` | Credit Tightening | Table Pressure | Every player with an **unpaid borrowed loan** pays an immediate **$5k** fee; debt-free players collect **+$4k**. |
+| `evt-street-fair` | Street Festival | Table Windfall | Every player collects **+$5k per Business Deed** owned right now. |
 | `evt-district-grant` | Neighborhood Grant | Table Politics | Active player picks **Downtown**, **Harbor**, or **Midtown**; every player collects **+$4k per deed** they own in that Neighborhood. |
+| `evt-surprise-bill` | Surprise Bill | Active Dilemma | Active player chooses: pay **$8k** immediately (cash, then Index auto-sell), or **freeze their highest-paying Deed** on this round's Round Slip (must pay **$8k** if owning no deeds). |
+| `evt-renovation` | Renovation Offer | Active Choice | Active player may pick one owned Deed and pay **$10k** to upgrade its condition one tier (**Flawed → Standard**, or **Standard → Hidden Gem**), or Skip to collect **+$4k**. |
+| `evt-flash-dip` | Flash Market Dip | Active Choice | Active player may buy **1–3 Index Fund shares at $6k each** right now, or Skip. |
 | `evt-buyout-offer` | Hostile Buyout | Rival Twist | Active player picks a rival's Deed and offers **face cost + $10k** (if affordable). Rival has **20s** to **Accept & Sell** or **Defend (Pay $10k to keep it)**. If no valid target exists or active player skips, active player collects **+$8k Finder's Fee**. |
 
 ## 8. Edge Cases & Tie-Breakers
