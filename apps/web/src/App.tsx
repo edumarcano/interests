@@ -1,7 +1,8 @@
-import type {
-  ClientEvent,
-  RoomSnapshot,
-  ServerMessage,
+import {
+  type ClientEvent,
+  PROTOCOL_VERSION,
+  type RoomSnapshot,
+  type ServerMessage,
 } from "@interests/v2-protocol";
 import {
   FLASH_DIP_PRICE,
@@ -249,7 +250,9 @@ export function App() {
           return;
         }
         if (msg.type === "SNAPSHOT") {
-          playTransitionCues(prevSnapRef.current, msg.snapshot);
+          if (msg.snapshot.protocolVersion === PROTOCOL_VERSION) {
+            playTransitionCues(prevSnapRef.current, msg.snapshot);
+          }
           prevSnapRef.current = msg.snapshot;
           setSnapshot(msg.snapshot);
           setNowMs(Date.now() + clockOffsetRef.current);
@@ -347,7 +350,11 @@ export function App() {
   };
 
   const handleLeave = () => {
-    if (session && snapshot?.phase === "LOBBY") {
+    if (
+      session &&
+      snapshot?.protocolVersion === PROTOCOL_VERSION &&
+      snapshot.phase === "LOBBY"
+    ) {
       void leaveRoom(session.code, session.seatToken);
     }
     clearStoredSession();
@@ -395,6 +402,40 @@ export function App() {
               }}
             >
               Back
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (snapshot.protocolVersion !== PROTOCOL_VERSION) {
+    return (
+      <div className="app-shell">
+        <main className="lobby-wrap">
+          <div className="ivory-card" style={{ textAlign: "center" }}>
+            <h2 className="card-title">Update Required</h2>
+            <p className="card-meta" style={{ margin: 0 }}>
+              This app and game server are on different versions. Reload to get
+              the latest update, or leave this room.
+            </p>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => window.location.reload()}
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleLeave}
+              style={{
+                color: "var(--ink-primary)",
+                borderColor: "rgba(22,30,26,0.2)",
+              }}
+            >
+              Leave Room
             </button>
           </div>
         </main>

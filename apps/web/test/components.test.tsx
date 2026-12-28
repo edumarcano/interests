@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import type { RoomSnapshot } from "@interests/v2-protocol";
+import { PROTOCOL_VERSION, type RoomSnapshot } from "@interests/v2-protocol";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ErrorBoundary } from "../src/components/ErrorBoundary";
 import { FocalCard } from "../src/components/FocalCard";
 import { EntryView, LobbyRoomView } from "../src/components/LobbyScreen";
 import { SheetDrawer } from "../src/components/Sheets";
@@ -9,6 +10,7 @@ import { SheetDrawer } from "../src/components/Sheets";
 afterEach(cleanup);
 
 const baseSnapshot: RoomSnapshot = {
+  protocolVersion: PROTOCOL_VERSION,
   code: "FELT",
   phase: "TURN",
   round: 2,
@@ -364,5 +366,41 @@ describe("Felt & Banknote web components", () => {
       />,
     );
     expect(screen.getByTestId("index-qty").textContent).toBe("1");
+  });
+
+  it("catches render crashes in ErrorBoundary and offers Reload and Reset Saved Room", () => {
+    const consoleSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const reloadSpy = vi.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...window.location, reload: reloadSpy },
+    });
+    window.localStorage.setItem(
+      "interests.v2.session",
+      JSON.stringify({
+        code: "OLD1",
+        playerId: "p1",
+        seatToken: "tok",
+        displayName: "Alice",
+      }),
+    );
+
+    function Crasher(): never {
+      throw new Error("boom");
+    }
+
+    render(
+      <ErrorBoundary>
+        <Crasher />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByText("Something went wrong")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset Saved Room" }));
+    expect(window.localStorage.getItem("interests.v2.session")).toBeNull();
+    expect(reloadSpy).toHaveBeenCalledOnce();
+    consoleSpy.mockRestore();
   });
 });

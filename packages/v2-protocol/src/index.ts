@@ -9,6 +9,8 @@ import type {
 import { FLASH_DIP_MAX_SHARES } from "@interests/v2-rules";
 import { z } from "zod";
 
+export const PROTOCOL_VERSION = 2;
+
 export const GAME_PHASES = [
   "LOBBY",
   "TURN",
@@ -260,6 +262,7 @@ export interface PlayerStanding {
 }
 
 export interface RoomSnapshot {
+  readonly protocolVersion: number;
   readonly code: string;
   readonly phase: GamePhase;
   readonly round: number;

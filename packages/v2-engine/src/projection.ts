@@ -1,4 +1,8 @@
-import type { PublicPlayerView, RoomSnapshot } from "@interests/v2-protocol";
+import {
+  PROTOCOL_VERSION,
+  type PublicPlayerView,
+  type RoomSnapshot,
+} from "@interests/v2-protocol";
 import { SECRET_GOALS } from "@interests/v2-rules";
 import {
   computeStandings,
@@ -63,6 +67,7 @@ export function projectRoomSnapshot(
     : null;
 
   return {
+    protocolVersion: PROTOCOL_VERSION,
     code: state.code,
     phase: state.phase,
     round: state.round,

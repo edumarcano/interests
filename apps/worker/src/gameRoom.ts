@@ -18,6 +18,7 @@ import {
 import { generateSeed } from "./code";
 
 export const CLEANUP_TTL_MS = 24 * 60 * 60 * 1000;
+export const ROOM_SCHEMA_VERSION = 2;
 
 export interface SocketAttachment {
   playerId: string;
@@ -148,6 +149,10 @@ export class GameRoom {
         token TEXT PRIMARY KEY,
         player_id TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS room_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
     `);
     this.schemaReady = true;
   }
@@ -164,6 +169,26 @@ export class GameRoom {
       return null;
     }
 
+    const metaRows = this.ctx.storage.sql
+      .exec("SELECT value FROM room_meta WHERE key = 'schema_version'")
+      .toArray();
+    const version =
+      metaRows[0] && typeof metaRows[0].value === "string"
+        ? metaRows[0].value
+        : null;
+    if (version !== String(ROOM_SCHEMA_VERSION)) {
+      this.wipeRoom();
+      return null;
+    }
+
+    let parsed: GameState;
+    try {
+      parsed = JSON.parse(row.state_json) as GameState;
+    } catch {
+      this.wipeRoom();
+      return null;
+    }
+
     const tokenRows = this.ctx.storage.sql
       .exec("SELECT token, player_id FROM seat_tokens")
       .toArray();
@@ -175,14 +200,6 @@ export class GameRoom {
       ) {
         seatTokens[tokenRow.token] = tokenRow.player_id;
       }
-    }
-
-    const parsed = JSON.parse(row.state_json) as GameState;
-    if (!Array.isArray(parsed.recentLog)) {
-      parsed.recentLog = [];
-    }
-    if (parsed.activeBuyout === undefined) {
-      parsed.activeBuyout = null;
     }
 
     return {
@@ -210,6 +227,12 @@ export class GameRoom {
       record.cleanupAtMs,
       record.lastActivityMs,
     );
+    this.ctx.storage.sql.exec(
+      `INSERT INTO room_meta (key, value)
+       VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      String(ROOM_SCHEMA_VERSION),
+    );
   }
 
   private saveSeatToken(token: string, playerId: string): void {
@@ -232,6 +255,7 @@ export class GameRoom {
     this.ensureSchema();
     this.ctx.storage.sql.exec("DELETE FROM room_state");
     this.ctx.storage.sql.exec("DELETE FROM seat_tokens");
+    this.ctx.storage.sql.exec("DELETE FROM room_meta");
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.close(1000, "Room expired");
@@ -603,7 +627,10 @@ export class GameRoom {
 
   async alarm(): Promise<void> {
     const record = this.loadRoom();
-    if (!record) return;
+    if (!record) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
 
     const now = this.nowFn();
     const gameAlarm = getNextAlarmMs(record.state);

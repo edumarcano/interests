@@ -21,27 +21,26 @@ export function getCorsHeaders(
   const origin = request.headers.get("Origin");
   const config = (allowedOriginConfig ?? "*").trim();
 
-  let allowOrigin = "*";
-  if (config !== "*") {
-    const allowedList = config
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter((entry) => entry.length > 0);
-    if (origin && allowedList.includes(origin)) {
-      allowOrigin = origin;
-    } else if (allowedList.length > 0) {
-      allowOrigin = allowedList[0] as string;
-    }
-  } else if (origin) {
-    allowOrigin = origin;
-  }
-
-  return {
-    "Access-Control-Allow-Origin": allowOrigin,
+  const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     Vary: "Origin",
   };
+
+  if (config === "*") {
+    headers["Access-Control-Allow-Origin"] = origin ?? "*";
+    return headers;
+  }
+
+  const allowedList = config
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (origin && allowedList.includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+
+  return headers;
 }
 
 export function jsonResponse(

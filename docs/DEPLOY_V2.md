@@ -1,6 +1,16 @@
 # Interests v2 — Deploy & Playtest Checklist
 
-## 1. Deploy Realtime Room Server (`apps/worker` → Cloudflare Workers Free)
+## 1. Realtime Room Server (`apps/worker` → Cloudflare Workers Free)
+
+### Automatic deploy (recommended)
+
+[ci.yml](../.github/workflows/ci.yml) runs `deploy-worker` on pushes to `main` after `quality` and `e2e` pass, then verifies `/api/health` matches `PROTOCOL_VERSION` in `packages/v2-protocol/src/index.ts`.
+
+One-time GitHub repository secret setup (Settings → Secrets and variables → Actions):
+- `CLOUDFLARE_API_TOKEN`: Cloudflare API token created with the **Edit Cloudflare Workers** template scoped to your account.
+- `CLOUDFLARE_ACCOUNT_ID`: Your Cloudflare account ID.
+
+### Manual deploy fallback
 
 1. Authenticate Wrangler (one-time interactive login):
    ```bash
@@ -10,14 +20,19 @@
    ```bash
    pnpm --filter @interests/worker run deploy
    ```
-3. Note the deployed Worker URL (e.g., `https://interests-v2-worker.<subdomain>.workers.dev`).
+3. Verify the deployed health endpoint reports the expected `protocolVersion`:
+   ```bash
+   curl https://interests-v2-worker.edumarcano.workers.dev/api/health
+   ```
 
-## 2. Deploy Mobile Frontend (`apps/web` → Vercel Free)
+## 2. Mobile Frontend (`apps/web` → Vercel Free)
 
 1. Import the repository in Vercel with Root Directory set to `apps/web` (or run `vercel --prod` from `apps/web`).
-2. Set environment variable:
+2. Set environment variable (Production scope):
    - `VITE_API_BASE_URL` = your deployed Cloudflare Worker URL (no trailing slash).
-3. Deploy and note the production Vercel URL (e.g., `https://interests-game.vercel.app`).
+3. Deploy and always open the canonical production alias: `https://interests-game.vercel.app/`.
+
+> **Preview URL note:** Worker CORS is intentionally locked to the production origin (`https://interests-game.vercel.app`). Per-deployment Vercel preview URLs (`*.vercel.app`) are rejected with `403 FORBIDDEN_ORIGIN`. Test PRs locally with `pnpm dev` / `pnpm test:e2e`.
 
 ## 3. Lock Down Worker CORS
 
