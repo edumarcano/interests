@@ -5,6 +5,7 @@ async function assertNoViewportOverflow(page: Page, label: string) {
     const shell = document.querySelector(".app-shell");
     const card = document.querySelector(".ivory-card");
     const whisper = document.querySelector(".whisper-strip");
+    const ticker = document.querySelector(".table-feed-ticker");
     const tray = document.querySelector(".bottom-tray");
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -30,6 +31,7 @@ async function assertNoViewportOverflow(page: Page, label: string) {
       shell: toRect(shell),
       card: toRect(card),
       whisper: toRect(whisper),
+      ticker: toRect(ticker),
       tray: toRect(tray),
     };
   });
@@ -66,6 +68,26 @@ async function assertNoViewportOverflow(page: Page, label: string) {
       metrics.vw + 2,
     );
   }
+  if (metrics.ticker) {
+    expect(metrics.ticker.left, `${label} ticker left`).toBeGreaterThanOrEqual(
+      -1,
+    );
+    expect(metrics.ticker.right, `${label} ticker right`).toBeLessThanOrEqual(
+      metrics.vw + 2,
+    );
+    if (metrics.whisper) {
+      expect(
+        metrics.ticker.top,
+        `${label} ticker overlaps whisper`,
+      ).toBeGreaterThanOrEqual(metrics.whisper.bottom - 1);
+    }
+    if (metrics.tray) {
+      expect(
+        metrics.ticker.bottom,
+        `${label} ticker overlaps tray`,
+      ).toBeLessThanOrEqual(metrics.tray.top + 1);
+    }
+  }
   if (metrics.tray) {
     expect(metrics.tray.left, `${label} tray left`).toBeGreaterThanOrEqual(-1);
     expect(
@@ -89,6 +111,25 @@ async function assertNoViewportOverflow(page: Page, label: string) {
       `${label} whisper overlaps tray`,
     ).toBeLessThanOrEqual(metrics.tray.top + 1);
   }
+}
+
+async function resolveOrPassActiveTurn(page: Page): Promise<boolean> {
+  const actions = [
+    /^Pass$/,
+    /^Pass Turn/,
+    /^Resolve Event/,
+    /^Skip Dip/,
+    /^Grant /,
+    /^Skip \(\+\$10k\)/,
+  ];
+  for (const pattern of actions) {
+    const btn = page.getByRole("button", { name: pattern });
+    if ((await btn.count()) > 0 && (await btn.first().isEnabled())) {
+      await btn.first().click();
+      return true;
+    }
+  }
+  return false;
 }
 
 function parseMoneyK(text: string | null): number {
@@ -162,14 +203,22 @@ test("4-player full match smoke test with buy, auction, loan, multi-share index,
     await assertNoViewportOverflow(p1, "lobby 390x650");
     await assertNoViewportOverflow(p2, "lobby 320x568");
 
-    // 3. Start match
+    // 3. Start match & verify Live Table Feed ticker + Table Log sheet
     await p1.getByRole("button", { name: "Start Match" }).click();
     for (const page of pages) {
       await expect(page.getByTestId("focal-card")).toBeVisible();
+      await expect(page.getByTestId("table-feed-ticker")).toBeVisible();
       await expect(page.getByText("R1/12")).toBeVisible();
     }
     await assertNoViewportOverflow(p1, "turn 390x650");
     await assertNoViewportOverflow(p2, "turn 320x568");
+
+    await p1.getByTestId("table-feed-ticker").click();
+    await expect(p1.getByRole("dialog", { name: "Table Log" })).toBeVisible();
+    await expect(p1.getByRole("dialog", { name: "Table Log" })).toContainText(
+      "Match started",
+    );
+    await p1.getByRole("button", { name: "Done" }).click();
 
     // Capture Bob's secret goal before reload check later
     await p2.getByRole("button", { name: "Goal" }).click();
@@ -182,91 +231,146 @@ test("4-player full match smoke test with buy, auction, loan, multi-share index,
     expect(bobGoalTitle).toBeTruthy();
     await p2.getByRole("button", { name: "Done" }).click();
 
-    // 4. Turn 1 (Alice): Buy deed if affordable, else pass
-    const buyBtn = p1.getByRole("button", { name: /^Buy \$/ });
-    if (await buyBtn.isEnabled()) {
-      await buyBtn.click();
-    } else {
-      await p1.getByRole("button", { name: "Pass" }).click();
-    }
-    await expect(p2.getByText("Your turn")).toBeVisible();
+    // 4. Advance until we reach a live Auction, Loan, and Index share trade
+    let didAuction = false;
+    let didLoan = false;
+    let didIndexTrade = false;
+    let seenEventCard = false;
 
-    // 5. Turn 2 (Bob): Send deed to 15s Auction, Carol bids, DO Alarm awards deed
-    await p2.getByRole("button", { name: "Auction 15s" }).click();
-    await expect(p3.getByTestId("auction-seconds")).toBeVisible();
-    await assertNoViewportOverflow(p2, "auction 320x568");
-    const bidBtn = p3.getByRole("button", { name: /^Bid \$/ });
-    await expect(bidBtn).toBeEnabled();
-    await bidBtn.click();
-    await expect(p3.getByRole("button", { name: "High Bidder" })).toBeVisible();
+    for (let step = 0; step < 80; step += 1) {
+      if (didAuction && didLoan && didIndexTrade) break;
 
-    // Wait for real 15s Durable Object alarm to settle auction and advance to Carol
-    await expect(p3.getByText("Your turn")).toBeVisible({ timeout: 22_000 });
-
-    // 6. Turn 3 (Carol): Request $15k 1-tap loan, verify ping overflow, Dana funds it atomically
-    const p3CashBeforeLoan = parseMoneyK(
-      await p3.getByTestId("my-cash").textContent(),
-    );
-    const p4CashBeforeLoan = parseMoneyK(
-      await p4.getByTestId("my-cash").textContent(),
-    );
-    await p3.getByRole("button", { name: "Loan" }).click();
-    await p3.getByRole("button", { name: /\$15k/ }).click();
-    await expect(p4.getByTestId("loan-ping")).toBeVisible();
-    await assertNoViewportOverflow(p4, "loan-ping 320x568");
-    await p4.getByRole("button", { name: "Fund $15k" }).click();
-    await expect(p4.getByTestId("loan-ping")).toHaveCount(0);
-    await expect
-      .poll(async () =>
-        parseMoneyK(await p3.getByTestId("my-cash").textContent()),
-      )
-      .toBe(p3CashBeforeLoan + 15_000);
-    await expect
-      .poll(async () =>
-        parseMoneyK(await p4.getByTestId("my-cash").textContent()),
-      )
-      .toBe(p4CashBeforeLoan - 15_000);
-
-    // Carol passes, Dana buys 2 Index shares in ONE trade via stepper, verifies cash delta, then passes
-    await p3.getByRole("button", { name: "Pass" }).click();
-    await expect(p4.getByText("Your turn")).toBeVisible();
-    const p4CashBeforeIndex = parseMoneyK(
-      await p4.getByTestId("my-cash").textContent(),
-    );
-    await p4.getByRole("button", { name: "Hand" }).click();
-    await p4.getByRole("button", { name: "Increase shares" }).click();
-    await expect(p4.getByTestId("index-qty")).toHaveText("2");
-    await p4.getByRole("button", { name: /^Buy 2/ }).click();
-    await expect(p4.getByText("Index trade used this turn.")).toBeVisible();
-    await expect
-      .poll(async () =>
-        parseMoneyK(await p4.getByTestId("my-cash").textContent()),
-      )
-      .toBe(p4CashBeforeIndex - 20_000);
-    await p4.getByRole("button", { name: "Done" }).click();
-    await p4.getByRole("button", { name: "Pass" }).click();
-
-    // 7. Round Slip appears on all 4 screens
-    for (const page of pages) {
-      await expect(page.getByText("Payday")).toBeVisible();
-    }
-    await assertNoViewportOverflow(p1, "round-slip 390x650");
-    await assertNoViewportOverflow(p2, "round-slip 320x568");
-
-    for (const page of pages) {
-      const readyBtn = page.getByRole("button", {
-        name: "Ready for Next Round",
-      });
-      if (await readyBtn.isVisible()) {
-        await readyBtn.click();
+      const onRoundSlip = await p1
+        .getByRole("heading", { name: "Payday" })
+        .count();
+      if (onRoundSlip > 0) {
+        await assertNoViewportOverflow(p1, "round-slip 390x650");
+        await assertNoViewportOverflow(p2, "round-slip 320x568");
+        for (const page of pages) {
+          const readyBtn = page.getByRole("button", {
+            name: /^Ready for Next Round/,
+          });
+          if ((await readyBtn.count()) > 0 && (await readyBtn.isEnabled())) {
+            await readyBtn.click();
+          }
+        }
+        await p1.waitForTimeout(100);
+        continue;
       }
-    }
-    await expect(p1.getByText("R2/12")).toBeVisible();
 
-    // 8. Reconnect mid-match (reload Bob's tab and verify seat + Secret Goal persist)
+      const activeIdx = await findActivePageIndex(pages);
+      if (activeIdx < 0) {
+        await p1.waitForTimeout(80);
+        continue;
+      }
+      const activePage = pages[activeIdx] as Page;
+      const otherIdx = (activeIdx + 1) % pages.length;
+      const otherPage = pages[otherIdx] as Page;
+
+      const isEvent = (await activePage.locator(".event-card").count()) > 0;
+      if (isEvent && !seenEventCard) {
+        seenEventCard = true;
+        await assertNoViewportOverflow(activePage, "event-card");
+      }
+
+      const auctionBtn = activePage.getByRole("button", {
+        name: /^Auction 15s/,
+      });
+      if (!didAuction && (await auctionBtn.count()) > 0) {
+        await auctionBtn.click();
+        await expect(otherPage.getByTestId("auction-seconds")).toBeVisible();
+        await assertNoViewportOverflow(activePage, "auction seller");
+        await assertNoViewportOverflow(otherPage, "auction bidder");
+        const bidBtn = otherPage.getByRole("button", { name: /^Bid \$/ });
+        await expect(bidBtn).toBeEnabled();
+        await bidBtn.click();
+        await expect(
+          otherPage.getByRole("button", { name: /^High Bidder/ }),
+        ).toBeVisible();
+        // Wait for real 15s Durable Object alarm to settle auction
+        await expect(otherPage.getByTestId("auction-seconds")).toHaveCount(0, {
+          timeout: 22_000,
+        });
+        didAuction = true;
+        continue;
+      }
+
+      if (!didLoan) {
+        const loanBtn = activePage.getByRole("button", { name: /^Loan$/ });
+        if ((await loanBtn.count()) > 0) {
+          const borrowerCashBefore = parseMoneyK(
+            await activePage.getByTestId("my-cash").textContent(),
+          );
+          const lenderCashBefore = parseMoneyK(
+            await otherPage.getByTestId("my-cash").textContent(),
+          );
+          await loanBtn.click();
+          await activePage.getByRole("button", { name: /\$15k/ }).click();
+          await expect(otherPage.getByTestId("loan-ping")).toBeVisible();
+          await assertNoViewportOverflow(otherPage, "loan-ping");
+          await otherPage.getByRole("button", { name: "Fund $15k" }).click();
+          await expect(otherPage.getByTestId("loan-ping")).toHaveCount(0);
+          await expect
+            .poll(async () =>
+              parseMoneyK(
+                await activePage.getByTestId("my-cash").textContent(),
+              ),
+            )
+            .toBe(borrowerCashBefore + 15_000);
+          await expect
+            .poll(async () =>
+              parseMoneyK(await otherPage.getByTestId("my-cash").textContent()),
+            )
+            .toBe(lenderCashBefore - 15_000);
+          didLoan = true;
+        }
+      }
+
+      if (!didIndexTrade) {
+        const econText =
+          (await activePage.locator(".economy-pill").textContent()) ?? "";
+        const pricePerShare = econText.toUpperCase().includes("BOOM")
+          ? 13_000
+          : econText.toUpperCase().includes("CRUNCH")
+            ? 7_000
+            : 10_000;
+        const cashBefore = parseMoneyK(
+          await activePage.getByTestId("my-cash").textContent(),
+        );
+        if (cashBefore >= pricePerShare * 2) {
+          await activePage.getByRole("button", { name: "Hand" }).click();
+          await activePage
+            .getByRole("button", { name: "Increase shares" })
+            .click();
+          await expect(activePage.getByTestId("index-qty")).toHaveText("2");
+          await activePage.getByRole("button", { name: /^Buy 2/ }).click();
+          await expect(
+            activePage.getByText("Index trade used this turn."),
+          ).toBeVisible();
+          await expect
+            .poll(async () =>
+              parseMoneyK(
+                await activePage.getByTestId("my-cash").textContent(),
+              ),
+            )
+            .toBe(cashBefore - pricePerShare * 2);
+          await activePage.getByRole("button", { name: "Done" }).click();
+          didIndexTrade = true;
+        }
+      }
+
+      await resolveOrPassActiveTurn(activePage);
+      await p1.waitForTimeout(80);
+    }
+
+    expect(didAuction).toBe(true);
+    expect(didLoan).toBe(true);
+    expect(didIndexTrade).toBe(true);
+
+    // 5. Reconnect mid-match (reload Bob's tab and verify seat + Secret Goal persist)
     const bobCashBeforeReload = await p2.getByTestId("my-cash").textContent();
     await p2.reload();
-    await expect(p2.getByText("R2/12")).toBeVisible();
+    await expect(p2.getByTestId("focal-card")).toBeVisible();
     await expect(p2.getByTestId("my-cash")).toHaveText(
       bobCashBeforeReload ?? "",
     );
@@ -276,21 +380,21 @@ test("4-player full match smoke test with buy, auction, loan, multi-share index,
     );
     await p2.getByRole("button", { name: "Done" }).click();
 
-    // 9. Play out Rounds 2–12 to Final Podium
-    for (let safety = 0; safety < 140; safety += 1) {
+    // 6. Play out remaining rounds to Final Podium
+    for (let safety = 0; safety < 220; safety += 1) {
       const done = await p1.getByText("Final Podium").count();
       if (done > 0) break;
 
-      const onRoundSlip = await p1.getByText("Payday").count();
+      const onRoundSlip = await p1
+        .getByRole("heading", { name: "Payday" })
+        .count();
       if (onRoundSlip > 0) {
         for (const page of pages) {
           const readyBtn = page.getByRole("button", {
-            name: "Ready for Next Round",
+            name: /^Ready for Next Round/,
           });
-          if (await readyBtn.count()) {
-            if (await readyBtn.isEnabled()) {
-              await readyBtn.click();
-            }
+          if ((await readyBtn.count()) > 0 && (await readyBtn.isEnabled())) {
+            await readyBtn.click();
           }
         }
         await p1.waitForTimeout(80);
@@ -301,14 +405,9 @@ test("4-player full match smoke test with buy, auction, loan, multi-share index,
       if (activeIdx >= 0) {
         const activePage = pages[activeIdx];
         if (!activePage) continue;
-        const passBtn = activePage.getByRole("button", {
-          name: /^(Pass|Pass Turn)$/,
-        });
-        if (await passBtn.count()) {
-          await passBtn.first().click();
-          await p1.waitForTimeout(60);
-          continue;
-        }
+        await resolveOrPassActiveTurn(activePage);
+        await p1.waitForTimeout(60);
+        continue;
       }
       await p1.waitForTimeout(80);
     }

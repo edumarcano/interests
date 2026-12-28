@@ -2,8 +2,10 @@ import {
   AUCTION_ANTI_SNIPE_WINDOW_MS,
   AUCTION_BID_INCREMENT,
   AUCTION_DURATION_MS,
+  createStarterDeck,
   LOAN_DEFAULT_PENALTY,
   ROUND_SLIP_DURATION_MS,
+  toDeedTableCard,
 } from "@interests/v2-rules";
 import { describe, expect, it } from "vitest";
 import {
@@ -25,6 +27,49 @@ function requireValue<T>(value: T | null | undefined, label: string): T {
   return value;
 }
 
+function ensureFocalDeed(state: GameState) {
+  if (state.focalCard?.cardKind === "DEED") {
+    return state.focalCard;
+  }
+  const deed = createStarterDeck(1)[0];
+  if (!deed) throw new Error("Missing starter deed");
+  const card = toDeedTableCard(deed);
+  state.focalCard = card;
+  return card;
+}
+
+function passAnyCard(
+  state: GameState,
+  playerId: string,
+  nowMs: number,
+): GameState {
+  if (state.focalCard?.cardKind === "EVENT") {
+    if (!state.focalCard.interactive) {
+      return applyClientEvent(state, playerId, { type: "RESOLVE_EVENT" }, nowMs)
+        .state;
+    }
+    if (state.focalCard.eventId === "evt-flash-dip") {
+      return applyClientEvent(
+        state,
+        playerId,
+        { type: "RESOLVE_FLASH_DIP", shares: 0 },
+        nowMs,
+      ).state;
+    }
+    if (state.focalCard.eventId === "evt-district-grant") {
+      return applyClientEvent(
+        state,
+        playerId,
+        { type: "RESOLVE_DISTRICT_GRANT", neighborhood: "DOWNTOWN" },
+        nowMs,
+      ).state;
+    }
+    return applyClientEvent(state, playerId, { type: "SKIP_BUYOUT" }, nowMs)
+      .state;
+  }
+  return applyClientEvent(state, playerId, { type: "PASS_TURN" }, nowMs).state;
+}
+
 function createStartedMatch(playerCount: number, seed = 42): GameState {
   let state = createLobbyState({
     roomCode: "LOAN",
@@ -42,7 +87,7 @@ function createStartedMatch(playerCount: number, seed = 42): GameState {
 describe("auctions", () => {
   it("runs a 15s auction with seller exclusion, +$5k steps, self-outbid guard, and 3s anti-snipe", () => {
     let state = createStartedMatch(4, 100);
-    const deed = requireValue(state.focalCard, "focalCard");
+    const deed = ensureFocalDeed(state);
 
     const sent = applyClientEvent(
       state,
@@ -146,7 +191,7 @@ describe("auctions", () => {
 
   it("discards deed cleanly when auction expires with zero bids", () => {
     let state = createStartedMatch(3, 101);
-    const deed = requireValue(state.focalCard, "focalCard");
+    const deed = ensureFocalDeed(state);
     state = applyClientEvent(
       state,
       "p1",
@@ -169,7 +214,7 @@ describe("auctions", () => {
     expect(indexPrice).toBe(10_000);
 
     // Force p2 to have low cash + Index shares covering the starting bid
-    const deed = requireValue(state.focalCard, "focalCard");
+    const deed = ensureFocalDeed(state);
     const sharesNeeded = Math.ceil(
       (deed.auctionStartPrice - 5_000) / indexPrice,
     );
@@ -320,13 +365,16 @@ describe("1-tap loans, round slip, and forced liquidation", () => {
   it("liquidates Index Shares first, then 70% lowest-cost Deeds, then applies -$10k default penalty", () => {
     let state = createStartedMatch(3, 205);
     const lowDeed = requireValue(
-      state.drawPile.find((d) => d.cost === 35_000),
+      state.drawPile.find((d) => d.cardKind === "DEED" && d.cost === 35_000),
       "lowDeed",
     );
     const highDeed = requireValue(
-      state.drawPile.find((d) => d.cost === 75_000),
+      state.drawPile.find((d) => d.cardKind === "DEED" && d.cost === 75_000),
       "highDeed",
     );
+    if (lowDeed.cardKind !== "DEED" || highDeed.cardKind !== "DEED") {
+      throw new Error("Expected deed cards");
+    }
 
     const p1 = requireValue(state.players[0], "p1");
     const p2 = requireValue(state.players[1], "p2");
@@ -363,10 +411,8 @@ describe("1-tap loans, round slip, and forced liquidation", () => {
     state.activePlayerId = "p3";
 
     // Ending p3's turn triggers Round Slip
-    const res = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0);
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    state = res.state;
+    ensureFocalDeed(state);
+    state = passAnyCard(state, "p3", T0);
     expect(state.phase).toBe("ROUND_SLIP");
     expect(state.loans[0]?.status).toBe("REPAID");
     expect(state.loans[0]?.repaidAmount).toBe(48_000);
@@ -419,10 +465,8 @@ describe("1-tap loans, round slip, and forced liquidation", () => {
     state.turnIndex = 2;
     state.activePlayerId = "p3";
 
-    const res = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0);
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    state = res.state;
+    ensureFocalDeed(state);
+    state = passAnyCard(state, "p3", T0);
 
     expect(state.loans[0]?.status).toBe("DEFAULTED");
     expect(state.loans[0]?.repaidAmount).toBe(5_000); // salary 15k - living 10k
@@ -441,9 +485,9 @@ describe("1-tap loans, round slip, and forced liquidation", () => {
 
   it("advances Round Slip early once all players tap Ready", () => {
     let state = createStartedMatch(3, 210);
-    state = applyClientEvent(state, "p1", { type: "PASS_TURN" }, T0).state;
-    state = applyClientEvent(state, "p2", { type: "PASS_TURN" }, T0).state;
-    state = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0).state;
+    state = passAnyCard(state, "p1", T0);
+    state = passAnyCard(state, "p2", T0);
+    state = passAnyCard(state, "p3", T0);
     expect(state.phase).toBe("ROUND_SLIP");
 
     const r1 = applyClientEvent(state, "p1", { type: "READY_NEXT_ROUND" }, T0);

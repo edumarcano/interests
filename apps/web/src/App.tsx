@@ -3,7 +3,12 @@ import type {
   RoomSnapshot,
   ServerMessage,
 } from "@interests/v2-protocol";
-import type { LoanPrincipal } from "@interests/v2-rules";
+import {
+  FLASH_DIP_PRICE,
+  type LoanPrincipal,
+  NEIGHBORHOOD_LABELS,
+  type Neighborhood,
+} from "@interests/v2-rules";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SoundKit } from "./audio";
 import {
@@ -16,10 +21,10 @@ import {
   type StoredSession,
   saveStoredSession,
 } from "./client";
-import { FocalCard } from "./components/FocalCard";
+import { FocalCard, getBuyoutTargetChoices } from "./components/FocalCard";
 import { EntryView, LobbyRoomView } from "./components/LobbyScreen";
 import { SheetDrawer, type SheetId } from "./components/Sheets";
-import { formatEconomyLabel, formatMoney } from "./format";
+import { formatEconomyLabel, formatMoney, formatSignedMoney } from "./format";
 
 const ROOM_CODE_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
@@ -56,6 +61,17 @@ export function App() {
   const [entryError, setEntryError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [activeSheet, setActiveSheet] = useState<SheetId>(null);
+  const [eventChoice, setEventChoice] = useState<{
+    cardId: string | null;
+    dipShares: number;
+    neighborhood: Neighborhood;
+    buyoutTarget: { targetPlayerId: string; deedId: string } | null;
+  }>({
+    cardId: null,
+    dipShares: 1,
+    neighborhood: "DOWNTOWN",
+    buyoutTarget: null,
+  });
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const soundRef = useRef<SoundKit | null>(null);
@@ -92,10 +108,32 @@ export function App() {
     }
   }, []);
 
-  // Tick live countdown every 200ms while an auction or round slip is active
+  // Derive per-card interactive event selections so switching cards auto-resets without an effect
+  const focalCardId = snapshot?.focalCard?.instanceId ?? null;
+  const activeChoice =
+    eventChoice.cardId === focalCardId
+      ? eventChoice
+      : {
+          cardId: focalCardId,
+          dipShares: 1,
+          neighborhood: "DOWNTOWN" as Neighborhood,
+          buyoutTarget: null,
+        };
+  const selectedDipShares = activeChoice.dipShares;
+  const selectedNeighborhood = activeChoice.neighborhood;
+  const selectedBuyoutTarget = activeChoice.buyoutTarget;
+  const setSelectedDipShares = (dipShares: number) =>
+    setEventChoice({ ...activeChoice, cardId: focalCardId, dipShares });
+  const setSelectedNeighborhood = (neighborhood: Neighborhood) =>
+    setEventChoice({ ...activeChoice, cardId: focalCardId, neighborhood });
+  const setSelectedBuyoutTarget = (
+    buyoutTarget: { targetPlayerId: string; deedId: string } | null,
+  ) => setEventChoice({ ...activeChoice, cardId: focalCardId, buyoutTarget });
+
+  // Tick live countdown every 200ms while an auction, buyout, or round slip is active
   const phase = snapshot?.phase;
   useEffect(() => {
-    if (phase !== "AUCTION" && phase !== "ROUND_SLIP") {
+    if (phase !== "AUCTION" && phase !== "BUYOUT" && phase !== "ROUND_SLIP") {
       return;
     }
     setNowMs(Date.now() + clockOffsetRef.current);
@@ -114,6 +152,11 @@ export function App() {
 
       if (next.phase === "ROUND_SLIP" && prev.phase !== "ROUND_SLIP") {
         sound.play("paperRustle");
+        return;
+      }
+
+      if (next.phase === "BUYOUT" && prev.phase !== "BUYOUT") {
+        sound.play("brassBell");
         return;
       }
 
@@ -143,15 +186,22 @@ export function App() {
         const deedBought =
           next.players.reduce((s, p) => s + p.deeds.length, 0) >
           prev.players.reduce((s, p) => s + p.deeds.length, 0);
-        if (deedBought || loanFunded) {
+        const totalCashIncreased =
+          next.players.reduce((s, p) => s + p.cash, 0) >
+          prev.players.reduce((s, p) => s + p.cash, 0);
+        if (
+          deedBought ||
+          loanFunded ||
+          (prev.phase === "TURN" && totalCashIncreased)
+        ) {
           sound.play("coinClink");
           return;
         }
         const enteredTurn = prev.phase !== "TURN";
-        const newDeed =
+        const newCard =
           next.focalCard?.instanceId &&
           next.focalCard.instanceId !== prev.focalCard?.instanceId;
-        if (enteredTurn || newDeed) {
+        if (enteredTurn || newCard) {
           sound.play("cardSlide");
         }
       }
@@ -376,6 +426,10 @@ export function App() {
     (p) => p.id === snapshot.activePlayerId,
   );
   const auction = snapshot.activeAuction;
+  const buyout = snapshot.activeBuyout;
+  const latestLog =
+    snapshot.recentLog[snapshot.recentLog.length - 1]?.text ??
+    "Match underway — tap for table log";
   const myBuyingPower = me ? me.cash + me.indexShares * snapshot.indexPrice : 0;
   const canBid =
     snapshot.phase === "AUCTION" &&
@@ -384,6 +438,19 @@ export function App() {
     auction.sellerPlayerId !== me.id &&
     auction.highBidderId !== me.id &&
     myBuyingPower >= auction.nextBid;
+
+  const selectedBuyoutChoice =
+    snapshot.phase === "TURN" &&
+    snapshot.focalCard?.cardKind === "EVENT" &&
+    snapshot.focalCard.eventId === "evt-buyout-offer" &&
+    selectedBuyoutTarget !== null
+      ? (getBuyoutTargetChoices(snapshot, me?.cash ?? 0).find(
+          (c) =>
+            c.playerId === selectedBuyoutTarget.targetPlayerId &&
+            c.deedId === selectedBuyoutTarget.deedId &&
+            c.affordable,
+        ) ?? null)
+      : null;
 
   const economyClass = snapshot.economy.toLowerCase();
   const forecastClass = snapshot.nextEconomyForecast?.toLowerCase();
@@ -443,12 +510,30 @@ export function App() {
         </div>
       </header>
 
+      <button
+        type="button"
+        className="table-feed-ticker"
+        data-testid="table-feed-ticker"
+        onClick={() =>
+          setActiveSheet((prev) => (prev === "log" ? null : "log"))
+        }
+      >
+        <span className="table-feed-text">{latestLog}</span>
+        <span className="table-feed-chip">Log</span>
+      </button>
+
       {!connected && <div className="reconnect-banner">Reconnecting…</div>}
 
       <main className="center-stage">
         <FocalCard
           snapshot={snapshot}
           nowMs={nowMs}
+          selectedDipShares={selectedDipShares}
+          onSelectDipShares={setSelectedDipShares}
+          selectedNeighborhood={selectedNeighborhood}
+          onSelectNeighborhood={setSelectedNeighborhood}
+          selectedBuyoutTarget={selectedBuyoutTarget}
+          onSelectBuyoutTarget={setSelectedBuyoutTarget}
           onFundLoan={(loanRequestId) =>
             sendEvent({ type: "FUND_LOAN", loanRequestId })
           }
@@ -488,25 +573,152 @@ export function App() {
           </div>
         </div>
 
-        {snapshot.phase === "TURN" && isMyTurn && snapshot.focalCard && (
-          <div className="tray-actions">
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={(me?.cash ?? 0) < snapshot.focalCard.cost}
-              onClick={() => sendEvent({ type: "BUY_DEED" })}
+        {snapshot.phase === "TURN" &&
+          isMyTurn &&
+          snapshot.focalCard?.cardKind === "DEED" && (
+            <div className="tray-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={(me?.cash ?? 0) < snapshot.focalCard.cost}
+                onClick={() => sendEvent({ type: "BUY_DEED" })}
+              >
+                <span className="btn-main">
+                  Buy {formatMoney(snapshot.focalCard.cost)}
+                </span>
+                <span className="btn-sub">
+                  Earn{" "}
+                  {formatSignedMoney(
+                    snapshot.focalCard.payouts[snapshot.economy],
+                  )}
+                  /rd
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => sendEvent({ type: "SEND_TO_AUCTION" })}
+              >
+                <span className="btn-main">Auction 15s</span>
+                <span className="btn-sub">
+                  Rivals bid from{" "}
+                  {formatMoney(snapshot.focalCard.auctionStartPrice)}
+                </span>
+              </button>
+            </div>
+          )}
+
+        {snapshot.phase === "TURN" &&
+          isMyTurn &&
+          snapshot.focalCard?.cardKind === "EVENT" &&
+          !snapshot.focalCard.interactive && (
+            <div className="tray-actions single">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => sendEvent({ type: "RESOLVE_EVENT" })}
+              >
+                <span className="btn-main">Resolve Event</span>
+                <span className="btn-sub">Apply to whole table</span>
+              </button>
+            </div>
+          )}
+
+        {snapshot.phase === "TURN" &&
+          isMyTurn &&
+          snapshot.focalCard?.cardKind === "EVENT" &&
+          snapshot.focalCard.eventId === "evt-flash-dip" && (
+            <div className="tray-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={(me?.cash ?? 0) < selectedDipShares * FLASH_DIP_PRICE}
+                onClick={() =>
+                  sendEvent({
+                    type: "RESOLVE_FLASH_DIP",
+                    shares: selectedDipShares,
+                  })
+                }
+              >
+                <span className="btn-main">
+                  Buy {selectedDipShares} (
+                  {formatMoney(selectedDipShares * FLASH_DIP_PRICE)})
+                </span>
+                <span className="btn-sub">Special $6k dip price</span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  sendEvent({ type: "RESOLVE_FLASH_DIP", shares: 0 })
+                }
+              >
+                <span className="btn-main">Skip Dip</span>
+                <span className="btn-sub">Pass &amp; keep cash</span>
+              </button>
+            </div>
+          )}
+
+        {snapshot.phase === "TURN" &&
+          isMyTurn &&
+          snapshot.focalCard?.cardKind === "EVENT" &&
+          snapshot.focalCard.eventId === "evt-district-grant" && (
+            <div className="tray-actions single">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() =>
+                  sendEvent({
+                    type: "RESOLVE_DISTRICT_GRANT",
+                    neighborhood: selectedNeighborhood,
+                  })
+                }
+              >
+                <span className="btn-main">
+                  Grant {NEIGHBORHOOD_LABELS[selectedNeighborhood]}
+                </span>
+                <span className="btn-sub">+$5k per deed there</span>
+              </button>
+            </div>
+          )}
+
+        {snapshot.phase === "TURN" &&
+          isMyTurn &&
+          snapshot.focalCard?.cardKind === "EVENT" &&
+          snapshot.focalCard.eventId === "evt-buyout-offer" && (
+            <div
+              className={`tray-actions ${selectedBuyoutChoice ? "" : "single"}`}
             >
-              Buy {formatMoney(snapshot.focalCard.cost)}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => sendEvent({ type: "SEND_TO_AUCTION" })}
-            >
-              Auction 15s
-            </button>
-          </div>
-        )}
+              {selectedBuyoutChoice && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() =>
+                    sendEvent({
+                      type: "INITIATE_BUYOUT",
+                      targetPlayerId: selectedBuyoutChoice.playerId,
+                      deedId: selectedBuyoutChoice.deedId,
+                    })
+                  }
+                >
+                  <span className="btn-main">
+                    Offer {formatMoney(selectedBuyoutChoice.offerPrice)}
+                  </span>
+                  <span className="btn-sub">15s rival buyout</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={
+                  selectedBuyoutChoice ? "btn-secondary" : "btn-primary"
+                }
+                onClick={() => sendEvent({ type: "SKIP_BUYOUT" })}
+              >
+                <span className="btn-main">Skip (+$10k)</span>
+                <span className="btn-sub">Take finder&apos;s fee</span>
+              </button>
+            </div>
+          )}
 
         {snapshot.phase === "TURN" && isMyTurn && !snapshot.focalCard && (
           <div className="tray-actions single">
@@ -515,7 +727,8 @@ export function App() {
               className="btn-primary"
               onClick={() => sendEvent({ type: "PASS_TURN" })}
             >
-              Pass Turn
+              <span className="btn-main">Pass Turn</span>
+              <span className="btn-sub">No cards left to flip</span>
             </button>
           </div>
         )}
@@ -543,17 +756,66 @@ export function App() {
                 disabled={!canBid}
                 onClick={() => sendEvent({ type: "PLACE_BID" })}
               >
-                {auction.highBidderId === me?.id
-                  ? "High Bidder"
-                  : `Bid ${formatMoney(auction.nextBid)}`}
+                <span className="btn-main">
+                  {auction.highBidderId === me?.id
+                    ? "High Bidder"
+                    : `Bid ${formatMoney(auction.nextBid)}`}
+                </span>
+                <span className="btn-sub">
+                  {auction.highBidderId === me?.id
+                    ? "Hold until timer ends"
+                    : "Raise high bid +$5k"}
+                </span>
               </button>
               <button
                 type="button"
                 className="btn-secondary"
                 onClick={() => setActiveSheet("hand")}
               >
-                Hand
+                <span className="btn-main">Hand</span>
+                <span className="btn-sub">Check cash &amp; loans</span>
               </button>
+            </div>
+          ))}
+
+        {snapshot.phase === "BUYOUT" &&
+          buyout &&
+          (buyout.targetPlayerId === me?.id ? (
+            <div className="tray-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={(me?.cash ?? 0) < buyout.defenseCost}
+                onClick={() =>
+                  sendEvent({ type: "RESPOND_BUYOUT", decision: "DEFEND" })
+                }
+              >
+                <span className="btn-main">
+                  Defend {formatMoney(buyout.defenseCost)}
+                </span>
+                <span className="btn-sub">Pay to keep deed</span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  sendEvent({ type: "RESPOND_BUYOUT", decision: "ACCEPT" })
+                }
+              >
+                <span className="btn-main">
+                  Accept {formatMoney(buyout.offerPrice)}
+                </span>
+                <span className="btn-sub">Sell deed for cash</span>
+              </button>
+            </div>
+          ) : (
+            <div className="waiting-strip">
+              Waiting for{" "}
+              <strong>
+                {snapshot.players.find((p) => p.id === buyout.targetPlayerId)
+                  ?.name ?? "owner"}
+              </strong>{" "}
+              to respond…
             </div>
           ))}
 
@@ -565,7 +827,12 @@ export function App() {
               disabled={me?.ready ?? false}
               onClick={() => sendEvent({ type: "READY_NEXT_ROUND" })}
             >
-              {me?.ready ? "Waiting for others…" : "Ready for Next Round"}
+              <span className="btn-main">
+                {me?.ready ? "Waiting for others…" : "Ready for Next Round"}
+              </span>
+              <span className="btn-sub">
+                {me?.ready ? "Ready confirmed" : "Advance when all ready"}
+              </span>
             </button>
           </div>
         )}
