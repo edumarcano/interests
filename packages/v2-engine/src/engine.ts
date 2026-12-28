@@ -903,6 +903,22 @@ export function applyClientEvent(
           "Not enough cash to fund this loan",
         );
       }
+      if (
+        state.phase === "AUCTION" &&
+        state.activeAuction?.highBidderId === playerId &&
+        state.activeAuction.currentBid !== null
+      ) {
+        const indexPrice = getCurrentIndexPrice(state);
+        const remainingBuyingPower =
+          actor.cash - request.principal + actor.indexShares * indexPrice;
+        if (remainingBuyingPower < state.activeAuction.currentBid) {
+          return reject(
+            state,
+            "INSUFFICIENT_FUNDS",
+            "Cannot lend funds committed to your active high bid",
+          );
+        }
+      }
 
       const next = cloneState(state);
       const nextRequest = next.openLoanRequest as NonNullable<

@@ -180,7 +180,7 @@ describe("cross-feature edge cases", () => {
     );
   });
 
-  it("clears stale open loan requests when the turn ends", () => {
+  it("clears stale open loan requests when the turn ends via PASS_TURN or BUY_DEED", () => {
     let state = createStartedMatch(3, 602);
     state = applyClientEvent(
       state,
@@ -197,6 +197,178 @@ describe("cross-feature edge cases", () => {
       T0 + 100,
     ).state;
     expect(state.openLoanRequest).toBeNull();
+
+    const p2 = requireValue(state.players[1], "p2");
+    state.players[1] = { ...p2, cash: 100_000 };
+    state = applyClientEvent(
+      state,
+      "p2",
+      { type: "REQUEST_LOAN", principal: 15_000 },
+      T0 + 200,
+    ).state;
+    expect(state.openLoanRequest).not.toBeNull();
+    const bought = applyClientEvent(
+      state,
+      "p2",
+      { type: "BUY_DEED" },
+      T0 + 300,
+    );
+    expect(bought.ok).toBe(true);
+    expect(bought.state.openLoanRequest).toBeNull();
+  });
+
+  it("blocks active auction high bidder from lending away committed bid funds", () => {
+    let state = createStartedMatch(3, 608);
+    const deed50 = makeDeckDeed("rent-triplex");
+    state.focalCard = deed50;
+    state.players[1] = {
+      ...requireValue(state.players[1], "p2"),
+      cash: 40_000,
+      indexShares: 0,
+    };
+    state.players[2] = {
+      ...requireValue(state.players[2], "p3"),
+      cash: 30_000,
+      indexShares: 1,
+    };
+
+    state = applyClientEvent(
+      state,
+      "p1",
+      { type: "SEND_TO_AUCTION" },
+      T0,
+    ).state;
+    state = applyClientEvent(
+      state,
+      "p2",
+      { type: "PLACE_BID" },
+      T0 + 1_000,
+    ).state;
+    expect(state.activeAuction?.highBidderId).toBe("p2");
+    expect(state.activeAuction?.currentBid).toBe(30_000);
+
+    // Case A: p2 ($40k cash, $0 shares, $30k high bid) cannot fund $40k loan
+    const req40 = applyClientEvent(
+      state,
+      "p1",
+      { type: "REQUEST_LOAN", principal: 40_000 },
+      T0 + 1_500,
+    );
+    expect(req40.ok).toBe(true);
+    const blockedA = applyClientEvent(
+      req40.state,
+      "p2",
+      {
+        type: "FUND_LOAN",
+        loanRequestId: requireValue(req40.state.openLoanRequest, "req40").id,
+      },
+      T0 + 2_000,
+    );
+    expect(blockedA.ok).toBe(false);
+    if (!blockedA.ok) {
+      expect(blockedA.error.code).toBe("INSUFFICIENT_FUNDS");
+      expect(blockedA.state).toBe(req40.state);
+    }
+
+    // Case B: p3 ($30k cash, 1 $10k share) outbids at $35k; cannot fund $15k (would leave $25k < $35k)
+    state = applyClientEvent(
+      state,
+      "p3",
+      { type: "PLACE_BID" },
+      T0 + 2_500,
+    ).state;
+    expect(state.activeAuction?.highBidderId).toBe("p3");
+    expect(state.activeAuction?.currentBid).toBe(35_000);
+    const req15 = applyClientEvent(
+      state,
+      "p1",
+      { type: "REQUEST_LOAN", principal: 15_000 },
+      T0 + 3_000,
+    );
+    const blockedB = applyClientEvent(
+      req15.state,
+      "p3",
+      {
+        type: "FUND_LOAN",
+        loanRequestId: requireValue(req15.state.openLoanRequest, "req15").id,
+      },
+      T0 + 3_500,
+    );
+    expect(blockedB.ok).toBe(false);
+    if (!blockedB.ok) expect(blockedB.error.code).toBe("INSUFFICIENT_FUNDS");
+
+    // Valid Case: p3 WITH 2 shares ($30k cash + $20k shares = $50k) can fund $15k loan and settle >= 0
+    const fundedState: GameState = structuredClone(req15.state);
+    fundedState.players[2] = {
+      ...requireValue(fundedState.players[2], "p3"),
+      indexShares: 2,
+    };
+    const allowed = applyClientEvent(
+      fundedState,
+      "p3",
+      {
+        type: "FUND_LOAN",
+        loanRequestId: requireValue(fundedState.openLoanRequest, "req15").id,
+      },
+      T0 + 3_500,
+    );
+    expect(allowed.ok).toBe(true);
+    const closed = resolveExpiredTimers(
+      allowed.state,
+      requireValue(allowed.state.activeAuction, "auction").endsAtMs,
+    );
+    expect(closed.players[2]?.cash).toBe(0);
+    expect(closed.players[2]?.indexShares).toBe(0);
+    expect(closed.players[2]?.deeds.map((d) => d.instanceId)).toContain(
+      deed50.instanceId,
+    );
+  });
+
+  it("settles loans maturing on the exact final round before FINISHED", () => {
+    let state = createStartedMatch(3, 609);
+    state.round = state.maxRounds;
+    state.economySchedule = Array(12).fill("STEADY");
+    state.players[0] = {
+      ...requireValue(state.players[0], "p1"),
+      cash: 30_000,
+    };
+    state.players[1] = {
+      ...requireValue(state.players[1], "p2"),
+      cash: 10_000,
+    };
+    state.loans = [
+      {
+        id: "loan-final",
+        borrowerId: "p1",
+        lenderId: "p2",
+        principal: 15_000,
+        totalDue: 18_000,
+        createdRound: 9,
+        dueRound: 12,
+        status: "ACTIVE",
+        repaidAmount: 0,
+      },
+    ];
+    state.turnIndex = 2;
+    state.activePlayerId = "p3";
+
+    state = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0).state;
+    expect(state.phase).toBe("ROUND_SLIP");
+    expect(state.loans[0]?.status).toBe("REPAID");
+    expect(state.players[1]?.loansCollectedCount).toBe(1);
+
+    for (const p of state.players) {
+      state = applyClientEvent(
+        state,
+        p.id,
+        { type: "READY_NEXT_ROUND" },
+        T0 + 100,
+      ).state;
+    }
+    expect(state.phase).toBe("FINISHED");
+    expect(state.loans.every((l) => l.status !== "ACTIVE")).toBe(true);
+    expect(state.players[0]?.cash).toBe(30_000 + 5_000 - 18_000);
+    expect(state.players[1]?.cash).toBe(10_000 + 5_000 + 18_000);
   });
 
   it("settles chained same-round loans in creation order", () => {

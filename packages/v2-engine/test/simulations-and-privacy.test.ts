@@ -186,6 +186,166 @@ describe("full match simulations", () => {
     const p5 = runSimulatedMatch(5, 505);
     expect(p5.maxRounds).toBe(10);
   });
+
+  it("preserves non-negative cash, safe integers, and 32 total deeds across random interleaved actions", () => {
+    const assertInvariants = (s: GameState) => {
+      const deedTotal =
+        s.drawPile.length +
+        s.discardPile.length +
+        (s.focalCard ? 1 : 0) +
+        s.players.reduce((sum, p) => sum + p.deeds.length, 0);
+      expect(deedTotal).toBe(32);
+      for (const p of s.players) {
+        expect(Number.isSafeInteger(p.cash)).toBe(true);
+        expect(p.cash).toBeGreaterThanOrEqual(0);
+        expect(Number.isSafeInteger(p.indexShares)).toBe(true);
+        expect(p.indexShares).toBeGreaterThanOrEqual(0);
+      }
+    };
+
+    for (let seed = 1; seed <= 25; seed += 1) {
+      const playerCount = 3 + (seed % 4);
+      let state = createLobbyState({
+        roomCode: `FZ${seed}`,
+        seed: seed * 101,
+        hostPlayer: { id: "p1", name: "P1" },
+      });
+      for (let i = 2; i <= playerCount; i += 1) {
+        state = addPlayer(state, { id: `p${i}`, name: `P${i}` }).state;
+      }
+      state = applyClientEvent(state, "p1", { type: "START_MATCH" }, T0).state;
+      let rng = seed * 997;
+      const pick = (n: number) => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+        return rng % n;
+      };
+      let clock = T0 + 1_000;
+      let steps = 0;
+
+      while (state.phase !== "FINISHED" && steps < 600) {
+        steps += 1;
+        if (state.phase === "TURN") {
+          const activeId = requireValue(state.activePlayerId, "activePlayerId");
+          const active = requireValue(
+            state.players.find((p) => p.id === activeId),
+            "active",
+          );
+          // Randomly request/fund a loan (including by rivals)
+          if (!state.openLoanRequest && pick(4) === 0) {
+            const principal = ([15_000, 25_000, 40_000] as const)[pick(3)] as
+              | 15_000
+              | 25_000
+              | 40_000;
+            const req = applyClientEvent(
+              state,
+              state.players[pick(playerCount)]?.id ?? activeId,
+              { type: "REQUEST_LOAN", principal },
+              clock,
+            );
+            if (req.ok) state = req.state;
+          }
+          if (state.openLoanRequest && pick(2) === 0) {
+            const lenderId = state.players[pick(playerCount)]?.id ?? activeId;
+            const funded = applyClientEvent(
+              state,
+              lenderId,
+              { type: "FUND_LOAN", loanRequestId: state.openLoanRequest.id },
+              clock,
+            );
+            if (funded.ok) state = funded.state;
+          }
+          if (pick(3) === 0) {
+            const delta = pick(2) === 0 ? 1 + pick(3) : -(1 + pick(2));
+            const traded = applyClientEvent(
+              state,
+              activeId,
+              { type: "TRADE_INDEX", deltaShares: delta },
+              clock,
+            );
+            if (traded.ok) state = traded.state;
+          }
+          if (active.deeds.length > 0 && pick(6) === 0) {
+            const sold = applyClientEvent(
+              state,
+              activeId,
+              { type: "SELL_DEED", deedId: active.deeds[0]?.instanceId ?? "" },
+              clock,
+            );
+            if (sold.ok) state = sold.state;
+          }
+
+          const roll = pick(3);
+          if (roll === 0) {
+            const bought = applyClientEvent(
+              state,
+              activeId,
+              { type: "BUY_DEED" },
+              clock,
+            );
+            state = bought.ok
+              ? bought.state
+              : applyClientEvent(state, activeId, { type: "PASS_TURN" }, clock)
+                  .state;
+          } else if (roll === 1 && state.focalCard) {
+            state = applyClientEvent(
+              state,
+              activeId,
+              { type: "SEND_TO_AUCTION" },
+              clock,
+            ).state;
+          } else {
+            state = applyClientEvent(
+              state,
+              activeId,
+              { type: "PASS_TURN" },
+              clock,
+            ).state;
+          }
+          clock += 1_000;
+        } else if (state.phase === "AUCTION" && state.activeAuction) {
+          // Try random bids AND random loan request/funding (including by highBidderId!)
+          for (let b = 0; b < 3; b += 1) {
+            const pid = state.players[pick(playerCount)]?.id ?? "p1";
+            const bid = applyClientEvent(
+              state,
+              pid,
+              { type: "PLACE_BID" },
+              clock + b * 200,
+            );
+            if (bid.ok) state = bid.state;
+            if (!state.openLoanRequest && pick(2) === 0) {
+              const req = applyClientEvent(
+                state,
+                pid,
+                { type: "REQUEST_LOAN", principal: 15_000 },
+                clock + b * 200,
+              );
+              if (req.ok) state = req.state;
+            }
+            if (state.openLoanRequest) {
+              const lenderId = state.activeAuction?.highBidderId ?? pid;
+              const funded = applyClientEvent(
+                state,
+                lenderId,
+                { type: "FUND_LOAN", loanRequestId: state.openLoanRequest.id },
+                clock + b * 200 + 50,
+              );
+              if (funded.ok) state = funded.state;
+            }
+          }
+          clock = requireValue(state.activeAuction, "activeAuction").endsAtMs;
+          state = resolveExpiredTimers(state, clock);
+        } else if (state.phase === "ROUND_SLIP") {
+          clock = requireValue(state.roundSlipEndsAtMs, "roundSlipEndsAtMs");
+          state = resolveExpiredTimers(state, clock);
+        }
+        assertInvariants(state);
+      }
+
+      expect(state.phase).toBe("FINISHED");
+      expect(state.loans.every((l) => l.status !== "ACTIVE")).toBe(true);
+    }
+  });
 });
 
 describe("tie-breakers and secret goal bonus", () => {
