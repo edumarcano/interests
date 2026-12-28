@@ -37,8 +37,8 @@ The economy shifts every **2–3 rounds** (with a 1-round forecast badge visible
 
 | Asset | Typical Cost | Cash Flow (Steady) | Liquidity | What It Teaches |
 | :--- | :--- | :--- | :--- | :--- |
-| **Rental Deed** | $35k–$55k | +$4k–$6k / round | Illiquid (80% voluntary / 70% forced sale) | Predictable cash flow and Crunch shelter. |
-| **Business Deed** | $45k–$75k | +$7k–$10k / round | Illiquid (80% voluntary / 70% forced sale) | High Boom upside, painful **−$4k/rd Crunch losses**. |
+| **Rental Deed** | $35k–$55k | +$4k–$6k / round | Voluntary sale: 100% Boom / 80% Steady / 70% Crunch (70% forced) | Predictable cash flow and Crunch shelter. |
+| **Business Deed** | $45k–$75k | +$7k–$10k / round | Voluntary sale: 100% Boom / 80% Steady / 70% Crunch (70% forced) | High Boom upside, painful **−$4k/rd Crunch losses**. |
 | **Index Fund** | $7k–$13k / share | $0–$1k / share | **Instant** (buy or sell any time on your turn) | Diversification, buying dips, and keeping liquid reserves. |
 
 ### Hidden Deed Conditions & $5k Due Diligence
@@ -75,7 +75,7 @@ Regular turns have **no countdown timer** so players can think, inspect, and tal
 On your turn, you flip **one card** from the mixed Table Deck:
 
 - **If it's a Deed Card (Private to You First):**
-  - Optional: Trade **Index Fund** shares, sell an owned deed (80% face), request a **1-Tap Loan**, or tap **Inspect ($5k)** to check for Gem/Lemon.
+  - Optional: Trade **Index Fund** shares, sell an owned deed back to the bank (**100% Boom / 80% Steady / 70% Crunch** of face value), request a **1-Tap Loan**, or tap **Inspect ($5k)** to check for Gem/Lemon.
   - Then choose **1 of 2 mandatory exits (no free discard):**
     1. **Buy at Face Price** — Pay cash and claim the deed immediately.
     2. **Send to Sealed Auction (20s)** — Reveal the deed to the table and start a **20-second Sealed-Bid Auction** for all other players (minimum bid **50% of face price**, or **Pass**). Resolves immediately once all rivals lock in. If a rival wins, **you collect a 20% Broker's Cut** (rounded to nearest $1k) from the bank! If all rivals pass, the deed discards and your turn ends.
