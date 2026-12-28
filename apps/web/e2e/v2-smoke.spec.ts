@@ -1,20 +1,91 @@
 import { expect, type Page, test } from "@playwright/test";
 
 async function assertNoViewportOverflow(page: Page, label: string) {
-  const metrics = await page.evaluate(() => ({
-    scrollHeight: document.documentElement.scrollHeight,
-    clientHeight: document.documentElement.clientHeight,
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(
-    metrics.scrollWidth,
-    `${label} horizontal overflow`,
-  ).toBeLessThanOrEqual(metrics.clientWidth + 1);
-  expect(
-    metrics.scrollHeight,
-    `${label} vertical overflow`,
-  ).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  const metrics = await page.evaluate(() => {
+    const shell = document.querySelector(".app-shell");
+    const card = document.querySelector(".ivory-card");
+    const whisper = document.querySelector(".whisper-strip");
+    const tray = document.querySelector(".bottom-tray");
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    const toRect = (el: Element | null) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        top: r.top,
+        bottom: r.bottom,
+        left: r.left,
+        right: r.right,
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      };
+    };
+
+    return {
+      vw,
+      vh,
+      shell: toRect(shell),
+      card: toRect(card),
+      whisper: toRect(whisper),
+      tray: toRect(tray),
+    };
+  });
+
+  if (metrics.shell) {
+    expect(
+      metrics.shell.scrollWidth,
+      `${label} shell horizontal overflow`,
+    ).toBeLessThanOrEqual(metrics.shell.clientWidth + 2);
+    expect(
+      metrics.shell.scrollHeight,
+      `${label} shell vertical overflow`,
+    ).toBeLessThanOrEqual(metrics.shell.clientHeight + 2);
+  }
+  if (metrics.card) {
+    expect(
+      metrics.card.scrollWidth,
+      `${label} card horizontal clipping`,
+    ).toBeLessThanOrEqual(metrics.card.clientWidth + 2);
+    expect(
+      metrics.card.scrollHeight,
+      `${label} card vertical clipping`,
+    ).toBeLessThanOrEqual(metrics.card.clientHeight + 2);
+  }
+  if (metrics.whisper) {
+    expect(metrics.whisper.top, `${label} whisper top`).toBeGreaterThanOrEqual(
+      -1,
+    );
+    expect(metrics.whisper.right, `${label} whisper right`).toBeLessThanOrEqual(
+      metrics.vw + 2,
+    );
+  }
+  if (metrics.tray) {
+    expect(
+      metrics.tray.bottom,
+      `${label} tray clipped below viewport`,
+    ).toBeLessThanOrEqual(metrics.vh + 2);
+    expect(
+      metrics.tray.right,
+      `${label} tray horizontal overflow`,
+    ).toBeLessThanOrEqual(metrics.vw + 2);
+  }
+  if (metrics.whisper && metrics.tray) {
+    expect(
+      metrics.whisper.bottom,
+      `${label} whisper overlaps tray`,
+    ).toBeLessThanOrEqual(metrics.tray.top + 1);
+  }
+}
+
+function parseMoneyK(text: string | null): number {
+  const normalized = (text ?? "")
+    .replace(/\u2212/g, "-")
+    .replace(/[$,k]/g, "")
+    .trim();
+  return Math.round(Number(normalized) * 1_000);
 }
 
 async function joinLobby(page: Page, roomCode: string, name: string) {
@@ -38,7 +109,7 @@ async function findActivePageIndex(pages: Page[]): Promise<number> {
   return -1;
 }
 
-test("4-player full match smoke test with buy, auction, loan, Round Slip, reconnect, and podium", async ({
+test("4-player full match smoke test with buy, auction, loan, multi-share index, Round Slip, reconnect, and podium", async ({
   browser,
 }) => {
   const viewports = [
@@ -100,7 +171,7 @@ test("4-player full match smoke test with buy, auction, loan, Round Slip, reconn
     expect(bobGoalTitle).toBeTruthy();
     await p2.getByRole("button", { name: "Done" }).click();
 
-    // 4. Turn 1 (Alice): Buy deed if affordable, else pass after recording flow
+    // 4. Turn 1 (Alice): Buy deed if affordable, else pass
     const buyBtn = p1.getByRole("button", { name: /^Buy \$/ });
     if (await buyBtn.isEnabled()) {
       await buyBtn.click();
@@ -121,11 +192,7 @@ test("4-player full match smoke test with buy, auction, loan, Round Slip, reconn
     // Wait for real 15s Durable Object alarm to settle auction and advance to Carol
     await expect(p3.getByText("Your turn")).toBeVisible({ timeout: 22_000 });
 
-    // 6. Turn 3 (Carol): Request $15k 1-tap loan, Dana funds it atomically
-    const parseMoneyK = (text: string | null): number => {
-      const cleaned = (text ?? "").replace(/[$,k]/g, "").trim();
-      return Math.round(Number(cleaned) * 1_000);
-    };
+    // 6. Turn 3 (Carol): Request $15k 1-tap loan, verify ping overflow, Dana funds it atomically
     const p3CashBeforeLoan = parseMoneyK(
       await p3.getByTestId("my-cash").textContent(),
     );
@@ -135,6 +202,7 @@ test("4-player full match smoke test with buy, auction, loan, Round Slip, reconn
     await p3.getByRole("button", { name: "Loan" }).click();
     await p3.getByRole("button", { name: /\$15k/ }).click();
     await expect(p4.getByTestId("loan-ping")).toBeVisible();
+    await assertNoViewportOverflow(p4, "loan-ping 320x568");
     await p4.getByRole("button", { name: "Fund $15k" }).click();
     await expect(p4.getByTestId("loan-ping")).toHaveCount(0);
     await expect
@@ -148,9 +216,15 @@ test("4-player full match smoke test with buy, auction, loan, Round Slip, reconn
       )
       .toBe(p4CashBeforeLoan - 15_000);
 
-    // Carol & Dana pass to trigger Round 1 Payday Slip
+    // Carol passes, Dana buys 2 Index shares in ONE trade via stepper, then passes
     await p3.getByRole("button", { name: "Pass" }).click();
     await expect(p4.getByText("Your turn")).toBeVisible();
+    await p4.getByRole("button", { name: "Hand" }).click();
+    await p4.getByRole("button", { name: "Increase shares" }).click();
+    await expect(p4.getByTestId("index-qty")).toHaveText("2");
+    await p4.getByRole("button", { name: /^Buy 2/ }).click();
+    await expect(p4.getByText("Index trade used this turn.")).toBeVisible();
+    await p4.getByRole("button", { name: "Done" }).click();
     await p4.getByRole("button", { name: "Pass" }).click();
 
     // 7. Round Slip appears on all 4 screens

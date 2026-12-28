@@ -24,7 +24,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "pnpm --filter @interests/worker exec wrangler dev --local --port 8787 --ip 127.0.0.1",
+        "pnpm --filter @interests/worker exec wrangler dev --local --port 8787 --ip 127.0.0.1 --var ALLOWED_ORIGIN:http://127.0.0.1:5173",
       url: "http://127.0.0.1:8787/api/health",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

@@ -17,7 +17,7 @@
 1. Import the repository in Vercel with Root Directory set to `apps/web` (or run `vercel --prod` from `apps/web`).
 2. Set environment variable:
    - `VITE_API_BASE_URL` = your deployed Cloudflare Worker URL (no trailing slash).
-3. Deploy and note the production Vercel URL (e.g., `https://interests.vercel.app`).
+3. Deploy and note the production Vercel URL (e.g., `https://interests-game.vercel.app`).
 
 ## 3. Lock Down Worker CORS
 
@@ -25,6 +25,8 @@ Update `ALLOWED_ORIGIN` in [apps/worker/wrangler.toml](../apps/worker/wrangler.t
 ```bash
 pnpm --filter @interests/worker run deploy
 ```
+
+> **Local dev note:** The Vite dev server proxies `/api` to `http://127.0.0.1:8787`, so CORS is bypassed locally. If you run the frontend directly against `VITE_API_BASE_URL=http://127.0.0.1:8787`, add `ALLOWED_ORIGIN=http://127.0.0.1:5173` in `apps/worker/.dev.vars`.
 
 ## 4. Playtest Gate (Before Adding Any New Features)
 
