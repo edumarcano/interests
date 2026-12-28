@@ -51,3 +51,6 @@ data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# Cloudflare Wrangler local state
+.wrangler/
