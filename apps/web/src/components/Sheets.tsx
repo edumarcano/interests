@@ -35,6 +35,12 @@ export function SheetDrawer({
   const [tradeQty, setTradeQty] = useState(1);
 
   useEffect(() => {
+    if (sheet !== "hand") {
+      setTradeQty(1);
+    }
+  }, [sheet]);
+
+  useEffect(() => {
     if (!sheet) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -117,7 +123,7 @@ export function SheetDrawer({
                       className="inline-btn"
                       aria-label="Decrease shares"
                       disabled={!canTradeIndex || clampedQty <= 1}
-                      onClick={() => setTradeQty((q) => Math.max(1, q - 1))}
+                      onClick={() => setTradeQty(Math.max(1, clampedQty - 1))}
                     >
                       −
                     </button>
@@ -130,7 +136,7 @@ export function SheetDrawer({
                       aria-label="Increase shares"
                       disabled={!canTradeIndex || clampedQty >= maxQty}
                       onClick={() =>
-                        setTradeQty((q) => Math.min(maxQty, q + 1))
+                        setTradeQty(Math.min(maxQty, clampedQty + 1))
                       }
                     >
                       +

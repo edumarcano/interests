@@ -38,7 +38,7 @@ export function App() {
   const [session, setSession] = useState<StoredSession | null>(() => {
     const inviteCode = getInitialRoomParam();
     const stored = loadStoredSession();
-    if (inviteCode && stored && stored.code !== inviteCode) {
+    if (inviteCode.length === 4 && stored && stored.code !== inviteCode) {
       clearStoredSession();
       return null;
     }
@@ -111,7 +111,18 @@ export function App() {
         return;
       }
 
+      const prevLoanIds = new Set(
+        prev.players.flatMap((p) => p.activeLoans.map((l) => l.id)),
+      );
+      const loanFunded = next.players.some((p) =>
+        p.activeLoans.some((l) => !prevLoanIds.has(l.id)),
+      );
+
       if (next.phase === "AUCTION") {
+        if (loanFunded) {
+          sound.play("coinClink");
+          return;
+        }
         const started = prev.phase !== "AUCTION";
         const bidIncreased =
           (next.activeAuction?.bidCount ?? 0) >
@@ -126,12 +137,6 @@ export function App() {
         const deedBought =
           next.players.reduce((s, p) => s + p.deeds.length, 0) >
           prev.players.reduce((s, p) => s + p.deeds.length, 0);
-        const prevLoanIds = new Set(
-          prev.players.flatMap((p) => p.activeLoans.map((l) => l.id)),
-        );
-        const loanFunded = next.players.some((p) =>
-          p.activeLoans.some((l) => !prevLoanIds.has(l.id)),
-        );
         if (deedBought || loanFunded) {
           sound.play("coinClink");
           return;
@@ -171,6 +176,7 @@ export function App() {
         }
         reconnectAttempt = 0;
         setConnected(true);
+        ws.send(JSON.stringify({ type: "PING" }));
         pingTimer = window.setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: "PING" }));

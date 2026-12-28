@@ -178,12 +178,26 @@ describe("Felt & Banknote web components", () => {
       />,
     );
 
-    // Step up to 3 shares and execute single multi-share buy
+    // Starts at 1 with decrease disabled
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Decrease shares",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    // Step up to 3 shares (Sell disabled since player only owns 1 share)
     fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
     fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
     expect(screen.getByTestId("index-qty").textContent).toBe("3");
+    expect(
+      (screen.getByRole("button", { name: /Sell 3/ }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /Buy 3/ }));
     expect(onTradeIndex).toHaveBeenCalledWith(3);
+    expect(screen.getByTestId("index-qty").textContent).toBe("1");
 
     // Escape closes even when focus is on window/document
     fireEvent.keyDown(window, { key: "Escape" });
