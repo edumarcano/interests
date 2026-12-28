@@ -593,6 +593,23 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
     );
     expect(h.getAlarm()).toBe(startMs + TURN_AFK_TIMEOUT_MS);
 
+    // Ensure the focal card is a deed so SEND_TO_AUCTION starts an auction deterministically
+    const row = h.sql.roomStateRow;
+    if (!row) throw new Error("Missing room state row");
+    const seeded = JSON.parse(row.state_json) as { focalCard: unknown };
+    seeded.focalCard = {
+      cardKind: "DEED",
+      instanceId: "rent-studio-1",
+      templateId: "rent-studio",
+      name: "Downtown Studio",
+      kind: "RENTAL",
+      neighborhood: "DOWNTOWN",
+      cost: 35_000,
+      payouts: { BOOM: 8_000, STEADY: 6_000, CRUNCH: 5_000 },
+      auctionStartPrice: 21_000,
+    };
+    row.state_json = JSON.stringify(seeded);
+
     // Send deed to auction -> 15s alarm scheduled
     h.setNow(startMs + 2_000);
     await h.room.webSocketMessage(
@@ -633,7 +650,22 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
     if (snap?.type !== "SNAPSHOT") return;
     expect(snap.snapshot.activePlayerId).toBe(p3.playerId);
 
-    // p3 passes -> ROUND_SLIP with 10s auto-advance alarm
+    // p3 passes (ensure focal card is a deed) -> ROUND_SLIP with 10s auto-advance alarm
+    const row2 = h.sql.roomStateRow;
+    if (!row2) throw new Error("Missing room state row");
+    const seeded2 = JSON.parse(row2.state_json) as { focalCard: unknown };
+    seeded2.focalCard = {
+      cardKind: "DEED",
+      instanceId: "rent-cottage-1",
+      templateId: "rent-cottage",
+      name: "Parkside Cottage",
+      kind: "RENTAL",
+      neighborhood: "HARBOR",
+      cost: 40_000,
+      payouts: { BOOM: 9_000, STEADY: 7_000, CRUNCH: 6_000 },
+      auctionStartPrice: 24_000,
+    };
+    row2.state_json = JSON.stringify(seeded2);
     await h.room.webSocketMessage(
       c3.socket,
       JSON.stringify({ type: "PASS_TURN" }),
@@ -667,5 +699,124 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
     expect(h.sql.roomStateRow).toBeNull();
     expect(h.sql.seatTokens.size).toBe(0);
     expect(h.getAlarm()).toBeNull();
+  });
+
+  it("broadcasts recentLog and schedules 15s Durable Object alarm for Hostile Buyout", async () => {
+    const startMs = 1_700_000_000_000;
+    const h = createRoomHarness(startMs);
+
+    const p1 = (await (
+      await h.room.fetch(
+        new Request("https://room.internal/init", {
+          method: "POST",
+          body: JSON.stringify({ code: "BYOT", displayName: "Alice" }),
+        }),
+      )
+    ).json()) as RoomJoinResponse;
+    const p2 = (await (
+      await h.room.fetch(
+        new Request("https://room.internal/join", {
+          method: "POST",
+          body: JSON.stringify({ displayName: "Bob" }),
+        }),
+      )
+    ).json()) as RoomJoinResponse;
+    await h.room.fetch(
+      new Request("https://room.internal/join", {
+        method: "POST",
+        body: JSON.stringify({ displayName: "Carol" }),
+      }),
+    );
+
+    const c1 = await h.connect(p1.seatToken);
+    const c2 = await h.connect(p2.seatToken);
+
+    await h.room.webSocketMessage(
+      c1.socket,
+      JSON.stringify({ type: "START_MATCH" }),
+    );
+    const startedMsg = c1.socket.lastMessage();
+    expect(startedMsg?.type).toBe("SNAPSHOT");
+    if (startedMsg?.type !== "SNAPSHOT") return;
+    expect(startedMsg.snapshot.recentLog.length).toBeGreaterThanOrEqual(1);
+
+    // Seed a controlled Hostile Buyout card + owned rival deed into SQLite state
+    const row = h.sql.roomStateRow;
+    if (!row) throw new Error("Missing room state row");
+    const saved = JSON.parse(row.state_json) as {
+      players: Array<{
+        id: string;
+        cash: number;
+        deeds: Array<{
+          instanceId: string;
+          templateId: string;
+          name: string;
+          kind: "RENTAL";
+          neighborhood: "DOWNTOWN";
+          cost: number;
+          payouts: { BOOM: number; STEADY: number; CRUNCH: number };
+          auctionStartPrice: number;
+        }>;
+      }>;
+      focalCard: unknown;
+      activePlayerId: string;
+    };
+    const p1Saved = saved.players.find((p) => p.id === p1.playerId);
+    const p2Saved = saved.players.find((p) => p.id === p2.playerId);
+    if (!p1Saved || !p2Saved) throw new Error("Missing seeded players");
+    p1Saved.cash = 60_000;
+    p2Saved.cash = 5_000; // < $10k defense cost -> auto-accept buyout on timeout
+    p2Saved.deeds = [
+      {
+        instanceId: "rent-studio-1",
+        templateId: "rent-studio",
+        name: "Downtown Studio",
+        kind: "RENTAL",
+        neighborhood: "DOWNTOWN",
+        cost: 35_000,
+        payouts: { BOOM: 8_000, STEADY: 6_000, CRUNCH: 5_000 },
+        auctionStartPrice: 21_000,
+      },
+    ];
+    saved.focalCard = {
+      cardKind: "EVENT",
+      instanceId: "evt-buyout-offer-1",
+      eventId: "evt-buyout-offer",
+      headline: "Hostile Buyout",
+      categoryLabel: "Rival Twist",
+      description: "Pick a rival deed.",
+      interactive: true,
+    };
+    row.state_json = JSON.stringify(saved);
+
+    await h.room.webSocketMessage(
+      c1.socket,
+      JSON.stringify({
+        type: "INITIATE_BUYOUT",
+        targetPlayerId: p2.playerId,
+        deedId: "rent-studio-1",
+      }),
+    );
+    expect(h.getAlarm()).toBe(startMs + 15_000);
+    const buyoutSnap = c2.socket.lastMessage();
+    expect(buyoutSnap?.type).toBe("SNAPSHOT");
+    if (buyoutSnap?.type !== "SNAPSHOT") return;
+    expect(buyoutSnap.snapshot.phase).toBe("BUYOUT");
+    expect(buyoutSnap.snapshot.activeBuyout?.offerPrice).toBe(45_000);
+
+    // Alarm expires -> auto-accepts since p2 has $5k < $10k
+    h.setNow(startMs + 15_000);
+    await h.room.alarm();
+    const afterSnap = c1.socket.lastMessage();
+    expect(afterSnap?.type).toBe("SNAPSHOT");
+    if (afterSnap?.type !== "SNAPSHOT") return;
+    expect(afterSnap.snapshot.phase).toBe("TURN");
+    expect(
+      afterSnap.snapshot.players.find((p) => p.id === p1.playerId)?.deeds,
+    ).toHaveLength(1);
+    expect(
+      afterSnap.snapshot.recentLog[afterSnap.snapshot.recentLog.length - 1]
+        ?.text,
+    ).toContain("bought out");
   });
 });

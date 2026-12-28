@@ -1,9 +1,11 @@
 import {
+  type DeedTableCard,
   ECONOMY_CONFIG,
   LOAN_DEFAULT_PENALTY,
   ROUND_LIVING_COST,
   ROUND_SALARY,
   STARTER_DEED_TEMPLATES,
+  toDeedTableCard,
 } from "@interests/v2-rules";
 import { describe, expect, it } from "vitest";
 import {
@@ -36,10 +38,52 @@ function makeDeckDeed(templateId: string, copy = 1) {
     templateId: template.id,
     name: template.name,
     kind: template.kind,
+    neighborhood: template.neighborhood,
     cost: template.cost,
     payouts: { ...template.payouts },
     auctionStartPrice: template.auctionStartPrice,
   };
+}
+
+function ensureFocalDeed(state: GameState): DeedTableCard {
+  if (state.focalCard?.cardKind === "DEED") {
+    return state.focalCard;
+  }
+  const card = toDeedTableCard(makeDeckDeed("rent-duplex"));
+  state.focalCard = card;
+  return card;
+}
+
+function passAnyCard(
+  state: GameState,
+  playerId: string,
+  nowMs: number,
+): GameState {
+  if (state.focalCard?.cardKind === "EVENT") {
+    if (!state.focalCard.interactive) {
+      return applyClientEvent(state, playerId, { type: "RESOLVE_EVENT" }, nowMs)
+        .state;
+    }
+    if (state.focalCard.eventId === "evt-flash-dip") {
+      return applyClientEvent(
+        state,
+        playerId,
+        { type: "RESOLVE_FLASH_DIP", shares: 0 },
+        nowMs,
+      ).state;
+    }
+    if (state.focalCard.eventId === "evt-district-grant") {
+      return applyClientEvent(
+        state,
+        playerId,
+        { type: "RESOLVE_DISTRICT_GRANT", neighborhood: "DOWNTOWN" },
+        nowMs,
+      ).state;
+    }
+    return applyClientEvent(state, playerId, { type: "SKIP_BUYOUT" }, nowMs)
+      .state;
+  }
+  return applyClientEvent(state, playerId, { type: "PASS_TURN" }, nowMs).state;
 }
 
 function createStartedMatch(playerCount: number, seed = 42): GameState {
@@ -84,6 +128,7 @@ describe("economy-driven round slip payouts", () => {
     };
     state.turnIndex = 2;
     state.activePlayerId = "p3";
+    ensureFocalDeed(state);
 
     const res = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0);
     expect(res.ok).toBe(true);
@@ -93,6 +138,7 @@ describe("economy-driven round slip payouts", () => {
     );
     expect(slip.rentalPayout).toBe(9_000);
     expect(slip.businessPayout).toBe(15_000);
+    expect(slip.neighborhoodBonus).toBe(0);
     expect(slip.indexDividend).toBe(3 * ECONOMY_CONFIG.BOOM.indexDividend);
     expect(slip.endingCash).toBe(
       10_000 + ROUND_SALARY + 9_000 + 15_000 + 3_000 - ROUND_LIVING_COST,
@@ -113,6 +159,7 @@ describe("economy-driven round slip payouts", () => {
     };
     state.turnIndex = 2;
     state.activePlayerId = "p3";
+    ensureFocalDeed(state);
 
     const res = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0);
     expect(res.ok).toBe(true);
@@ -122,6 +169,7 @@ describe("economy-driven round slip payouts", () => {
     );
     expect(slip.rentalPayout).toBe(6_000);
     expect(slip.businessPayout).toBe(4_000);
+    expect(slip.neighborhoodBonus).toBe(0);
     expect(slip.indexDividend).toBe(0);
     expect(slip.endingCash).toBe(
       10_000 + ROUND_SALARY + 6_000 + 4_000 - ROUND_LIVING_COST,
@@ -132,7 +180,7 @@ describe("economy-driven round slip payouts", () => {
 describe("cross-feature edge cases", () => {
   it("allows requesting and funding a loan mid-auction so a rival can afford to bid", () => {
     let state = createStartedMatch(3, 601);
-    const deed = requireValue(state.focalCard, "focalCard");
+    const deed = ensureFocalDeed(state);
     const p2 = requireValue(state.players[1], "p2");
     state.players[1] = { ...p2, cash: 10_000, indexShares: 0 };
 
@@ -182,6 +230,7 @@ describe("cross-feature edge cases", () => {
 
   it("clears stale open loan requests when the turn ends via PASS_TURN or BUY_DEED", () => {
     let state = createStartedMatch(3, 602);
+    ensureFocalDeed(state);
     state = applyClientEvent(
       state,
       "p1",
@@ -200,6 +249,7 @@ describe("cross-feature edge cases", () => {
 
     const p2 = requireValue(state.players[1], "p2");
     state.players[1] = { ...p2, cash: 100_000 };
+    ensureFocalDeed(state);
     state = applyClientEvent(
       state,
       "p2",
@@ -220,7 +270,7 @@ describe("cross-feature edge cases", () => {
   it("blocks active auction high bidder from lending away committed bid funds", () => {
     let state = createStartedMatch(3, 608);
     const deed50 = makeDeckDeed("rent-triplex");
-    state.focalCard = deed50;
+    state.focalCard = toDeedTableCard(deed50);
     state.players[1] = {
       ...requireValue(state.players[1], "p2"),
       cash: 40_000,
@@ -351,8 +401,9 @@ describe("cross-feature edge cases", () => {
     ];
     state.turnIndex = 2;
     state.activePlayerId = "p3";
+    ensureFocalDeed(state);
 
-    state = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0).state;
+    state = passAnyCard(state, "p3", T0);
     expect(state.phase).toBe("ROUND_SLIP");
     expect(state.loans[0]?.status).toBe("REPAID");
     expect(state.players[1]?.loansCollectedCount).toBe(1);
@@ -407,6 +458,7 @@ describe("cross-feature edge cases", () => {
     ];
     state.turnIndex = 2;
     state.activePlayerId = "p3";
+    ensureFocalDeed(state);
 
     const res = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0);
     expect(res.ok).toBe(true);
@@ -455,6 +507,7 @@ describe("cross-feature edge cases", () => {
     ];
     state.turnIndex = 2;
     state.activePlayerId = "p3";
+    ensureFocalDeed(state);
 
     const res = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0);
     expect(res.ok).toBe(true);
@@ -494,6 +547,7 @@ describe("cross-feature edge cases", () => {
     ];
     state.turnIndex = 2;
     state.activePlayerId = "p3";
+    ensureFocalDeed(state);
 
     const res = applyClientEvent(state, "p3", { type: "PASS_TURN" }, T0);
     const slip = requireValue(
@@ -550,7 +604,7 @@ describe("cross-feature edge cases", () => {
             "active player",
           );
           if (
-            state.focalCard &&
+            state.focalCard?.cardKind === "DEED" &&
             p.cash >= state.focalCard.cost &&
             steps % 2 === 0
           ) {
@@ -561,12 +615,7 @@ describe("cross-feature edge cases", () => {
               clock,
             ).state;
           } else {
-            state = applyClientEvent(
-              state,
-              id,
-              { type: "PASS_TURN" },
-              clock,
-            ).state;
+            state = passAnyCard(state, id, clock);
           }
           clock += 1_000;
         } else if (state.phase === "ROUND_SLIP") {

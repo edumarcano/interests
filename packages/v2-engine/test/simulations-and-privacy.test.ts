@@ -29,10 +29,42 @@ function makeDeckDeed(templateId: string, copy = 1) {
     templateId: template.id,
     name: template.name,
     kind: template.kind,
+    neighborhood: template.neighborhood,
     cost: template.cost,
     payouts: { ...template.payouts },
     auctionStartPrice: template.auctionStartPrice,
   };
+}
+
+function resolveTurnEvent(
+  state: GameState,
+  activeId: string,
+  clock: number,
+): GameState {
+  const card = state.focalCard;
+  if (card?.cardKind !== "EVENT") return state;
+  if (!card.interactive) {
+    return applyClientEvent(state, activeId, { type: "RESOLVE_EVENT" }, clock)
+      .state;
+  }
+  if (card.eventId === "evt-flash-dip") {
+    return applyClientEvent(
+      state,
+      activeId,
+      { type: "RESOLVE_FLASH_DIP", shares: 0 },
+      clock,
+    ).state;
+  }
+  if (card.eventId === "evt-district-grant") {
+    return applyClientEvent(
+      state,
+      activeId,
+      { type: "RESOLVE_DISTRICT_GRANT", neighborhood: "DOWNTOWN" },
+      clock,
+    ).state;
+  }
+  return applyClientEvent(state, activeId, { type: "SKIP_BUYOUT" }, clock)
+    .state;
 }
 
 function runSimulatedMatch(playerCount: number, seed: number): GameState {
@@ -82,7 +114,9 @@ function runSimulatedMatch(playerCount: number, seed: number): GameState {
         }
       }
 
-      if (deed && active.cash >= deed.cost && guard % 3 === 0) {
+      if (deed?.cardKind === "EVENT") {
+        state = resolveTurnEvent(state, activeId, clock + 500);
+      } else if (deed && active.cash >= deed.cost && guard % 3 === 0) {
         const bought = applyClientEvent(
           state,
           activeId,
@@ -187,20 +221,26 @@ describe("full match simulations", () => {
     expect(p5.maxRounds).toBe(10);
   });
 
-  it("preserves non-negative cash, safe integers, and 32 total deeds across random interleaved actions", () => {
+  it("preserves non-negative cash, safe integers, 32 deeds, and 16 events across random interleaved actions", () => {
     const assertInvariants = (s: GameState) => {
-      const deedTotal =
-        s.drawPile.length +
-        s.discardPile.length +
-        (s.focalCard ? 1 : 0) +
+      const deedCards =
+        s.drawPile.filter((c) => c.cardKind === "DEED").length +
+        s.discardPile.filter((c) => c.cardKind === "DEED").length +
+        (s.focalCard?.cardKind === "DEED" ? 1 : 0) +
         s.players.reduce((sum, p) => sum + p.deeds.length, 0);
-      expect(deedTotal).toBe(32);
+      const eventCards =
+        s.drawPile.filter((c) => c.cardKind === "EVENT").length +
+        s.discardPile.filter((c) => c.cardKind === "EVENT").length +
+        (s.focalCard?.cardKind === "EVENT" ? 1 : 0);
+      expect(deedCards).toBe(32);
+      expect(eventCards).toBe(16);
       for (const p of s.players) {
         expect(Number.isSafeInteger(p.cash)).toBe(true);
         expect(p.cash).toBeGreaterThanOrEqual(0);
         expect(Number.isSafeInteger(p.indexShares)).toBe(true);
         expect(p.indexShares).toBeGreaterThanOrEqual(0);
       }
+      expect(s.recentLog.length).toBeLessThanOrEqual(25);
     };
 
     for (let seed = 1; seed <= 25; seed += 1) {
@@ -274,32 +314,40 @@ describe("full match simulations", () => {
             if (sold.ok) state = sold.state;
           }
 
-          const roll = pick(3);
-          if (roll === 0) {
-            const bought = applyClientEvent(
-              state,
-              activeId,
-              { type: "BUY_DEED" },
-              clock,
-            );
-            state = bought.ok
-              ? bought.state
-              : applyClientEvent(state, activeId, { type: "PASS_TURN" }, clock)
-                  .state;
-          } else if (roll === 1 && state.focalCard) {
-            state = applyClientEvent(
-              state,
-              activeId,
-              { type: "SEND_TO_AUCTION" },
-              clock,
-            ).state;
+          if (state.focalCard?.cardKind === "EVENT") {
+            state = resolveTurnEvent(state, activeId, clock);
           } else {
-            state = applyClientEvent(
-              state,
-              activeId,
-              { type: "PASS_TURN" },
-              clock,
-            ).state;
+            const roll = pick(3);
+            if (roll === 0) {
+              const bought = applyClientEvent(
+                state,
+                activeId,
+                { type: "BUY_DEED" },
+                clock,
+              );
+              state = bought.ok
+                ? bought.state
+                : applyClientEvent(
+                    state,
+                    activeId,
+                    { type: "PASS_TURN" },
+                    clock,
+                  ).state;
+            } else if (roll === 1 && state.focalCard) {
+              state = applyClientEvent(
+                state,
+                activeId,
+                { type: "SEND_TO_AUCTION" },
+                clock,
+              ).state;
+            } else {
+              state = applyClientEvent(
+                state,
+                activeId,
+                { type: "PASS_TURN" },
+                clock,
+              ).state;
+            }
           }
           clock += 1_000;
         } else if (state.phase === "AUCTION" && state.activeAuction) {

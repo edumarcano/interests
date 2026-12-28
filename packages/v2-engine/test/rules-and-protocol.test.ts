@@ -1,18 +1,22 @@
 import { parseClientEvent } from "@interests/v2-protocol";
 import {
   createStarterDeck,
+  createStarterTableDeck,
   ECONOMY_CONFIG,
+  EVENT_CARD_TEMPLATES,
   evaluateSecretGoal,
   getDeedPercentagePrice,
   getLoanTotalDue,
   getMaxRoundsForPlayerCount,
+  getNeighborhoodBonus,
+  getNeighborhoodCounts,
   SECRET_GOAL_IDS,
   STARTER_DEED_TEMPLATES,
 } from "@interests/v2-rules";
 import { describe, expect, it } from "vitest";
 
 describe("v2-rules", () => {
-  it("defines 16 unique starter deeds (8 rentals, 8 businesses) and 32 deck cards", () => {
+  it("defines 16 unique starter deeds (8 rentals, 8 businesses), 8 events, and 48 mixed table deck cards", () => {
     expect(STARTER_DEED_TEMPLATES).toHaveLength(16);
     expect(
       STARTER_DEED_TEMPLATES.filter((d) => d.kind === "RENTAL"),
@@ -24,9 +28,47 @@ describe("v2-rules", () => {
     const uniqueIds = new Set(STARTER_DEED_TEMPLATES.map((d) => d.id));
     expect(uniqueIds.size).toBe(16);
 
+    expect(EVENT_CARD_TEMPLATES).toHaveLength(8);
+    expect(new Set(EVENT_CARD_TEMPLATES.map((e) => e.id)).size).toBe(8);
+
     const deck = createStarterDeck();
     expect(deck).toHaveLength(32);
     expect(new Set(deck.map((d) => d.instanceId)).size).toBe(32);
+
+    const tableDeck = createStarterTableDeck();
+    expect(tableDeck).toHaveLength(48);
+    expect(tableDeck.filter((c) => c.cardKind === "DEED")).toHaveLength(32);
+    expect(tableDeck.filter((c) => c.cardKind === "EVENT")).toHaveLength(16);
+    expect(new Set(tableDeck.map((c) => c.instanceId)).size).toBe(48);
+  });
+
+  it("assigns every starter deed to one of the 3 Neighborhoods and computes set bonuses", () => {
+    const counts = getNeighborhoodCounts(STARTER_DEED_TEMPLATES);
+    expect(counts).toEqual({ DOWNTOWN: 6, HARBOR: 5, MIDTOWN: 5 });
+
+    expect(getNeighborhoodBonus([])).toBe(0);
+    expect(getNeighborhoodBonus([{ neighborhood: "DOWNTOWN" }])).toBe(0);
+    expect(
+      getNeighborhoodBonus([
+        { neighborhood: "DOWNTOWN" },
+        { neighborhood: "HARBOR" },
+      ]),
+    ).toBe(0);
+    expect(
+      getNeighborhoodBonus([
+        { neighborhood: "DOWNTOWN" },
+        { neighborhood: "DOWNTOWN" },
+      ]),
+    ).toBe(6_000);
+    expect(
+      getNeighborhoodBonus([
+        { neighborhood: "DOWNTOWN" },
+        { neighborhood: "DOWNTOWN" },
+        { neighborhood: "DOWNTOWN" },
+        { neighborhood: "HARBOR" },
+        { neighborhood: "HARBOR" },
+      ]),
+    ).toBe(15_000);
   });
 
   it("matches economy-adjusted payouts and 60% auction start price for starter deeds", () => {

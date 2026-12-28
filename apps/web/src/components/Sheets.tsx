@@ -4,16 +4,21 @@ import {
   ECONOMY_STATES,
   getDeedPercentagePrice,
   getLoanTotalDue,
+  getNeighborhoodCounts,
   LOAN_PRESETS,
   LOAN_TERM_ROUNDS,
   type LoanPrincipal,
   MAX_ACTIVE_BORROWED_LOANS,
+  NEIGHBORHOOD_BONUS_PER_DEED,
+  NEIGHBORHOOD_LABELS,
+  NEIGHBORHOOD_SET_MIN_DEEDS,
+  NEIGHBORHOODS,
   VOLUNTARY_DEED_SALE_PCT,
 } from "@interests/v2-rules";
 import { useEffect, useState } from "react";
 import { formatEconomyLabel, formatMoney, formatSignedMoney } from "../format";
 
-export type SheetId = "hand" | "goal" | "table" | "economy" | null;
+export type SheetId = "hand" | "goal" | "table" | "economy" | "log" | null;
 
 interface SheetDrawerProps {
   sheet: SheetId;
@@ -78,6 +83,7 @@ export function SheetDrawer({
     goal: "Secret Goal",
     table: "Table",
     economy: "Economy",
+    log: "Table Log",
   };
 
   return (
@@ -178,6 +184,24 @@ export function SheetDrawer({
                 <div className="sheet-section-title">
                   Deeds ({me.deeds.length})
                 </div>
+                {(() => {
+                  const counts = getNeighborhoodCounts(me.deeds);
+                  const activeSets = NEIGHBORHOODS.filter(
+                    (n) => counts[n] >= NEIGHBORHOOD_SET_MIN_DEEDS,
+                  );
+                  if (activeSets.length === 0) return null;
+                  return (
+                    <div className="neighborhood-hint">
+                      Active sets:{" "}
+                      {activeSets
+                        .map(
+                          (n) =>
+                            `${NEIGHBORHOOD_LABELS[n]} (${counts[n]}: +${formatMoney(counts[n] * NEIGHBORHOOD_BONUS_PER_DEED)}/rd)`,
+                        )
+                        .join(" · ")}
+                    </div>
+                  );
+                })()}
                 {me.deeds.length === 0 ? (
                   <span className="card-meta">No deeds owned yet.</span>
                 ) : (
@@ -189,7 +213,14 @@ export function SheetDrawer({
                     return (
                       <div key={deed.instanceId} className="deed-row">
                         <div>
-                          <div style={{ fontWeight: 600 }}>{deed.name}</div>
+                          <div style={{ fontWeight: 600 }}>
+                            {deed.name}{" "}
+                            <span
+                              className={`type-badge neighborhood ${deed.neighborhood.toLowerCase()}`}
+                            >
+                              {NEIGHBORHOOD_LABELS[deed.neighborhood]}
+                            </span>
+                          </div>
                           <div className="card-meta mono">
                             {formatSignedMoney(deed.payouts[snapshot.economy])}
                             /rd · {formatMoney(deed.cost)}
@@ -342,7 +373,34 @@ export function SheetDrawer({
                   );
                 })}
               </div>
+              <div className="sheet-section">
+                <div className="sheet-section-title">
+                  Neighborhood Set Bonus
+                </div>
+                <div className="card-meta">
+                  Own 2+ deeds in the same Neighborhood (Downtown, Harbor, or
+                  Midtown) for +$3k/deed every Payday.
+                </div>
+              </div>
             </>
+          )}
+
+          {sheet === "log" && (
+            <div className="sheet-section">
+              <div className="sheet-section-title">
+                Recent Events (last {snapshot.recentLog.length})
+              </div>
+              {snapshot.recentLog.length === 0 ? (
+                <span className="card-meta">No table events yet.</span>
+              ) : (
+                [...snapshot.recentLog].reverse().map((entry) => (
+                  <div key={entry.id} className="log-row">
+                    <span className="log-round mono">R{entry.round}</span>
+                    <span>{entry.text}</span>
+                  </div>
+                ))
+              )}
+            </div>
           )}
         </div>
       </div>

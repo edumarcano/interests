@@ -177,8 +177,16 @@ export class GameRoom {
       }
     }
 
+    const parsed = JSON.parse(row.state_json) as GameState;
+    if (!Array.isArray(parsed.recentLog)) {
+      parsed.recentLog = [];
+    }
+    if (parsed.activeBuyout === undefined) {
+      parsed.activeBuyout = null;
+    }
+
     return {
-      state: JSON.parse(row.state_json) as GameState,
+      state: parsed,
       seatTokens,
       cleanupAtMs:
         typeof row.cleanup_at_ms === "number" ? row.cleanup_at_ms : null,

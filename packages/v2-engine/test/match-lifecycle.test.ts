@@ -1,4 +1,8 @@
-import { TURN_AFK_TIMEOUT_MS } from "@interests/v2-rules";
+import {
+  createStarterDeck,
+  TURN_AFK_TIMEOUT_MS,
+  toDeedTableCard,
+} from "@interests/v2-rules";
 import { describe, expect, it } from "vitest";
 import {
   addPlayer,
@@ -13,6 +17,47 @@ import {
 } from "../src";
 
 const T0 = 1_700_000_000_000;
+
+function ensureFocalDeed(state: GameState) {
+  if (state.focalCard?.cardKind === "DEED") {
+    return state.focalCard;
+  }
+  const deed = toDeedTableCard(
+    createStarterDeck(1)[0] as ReturnType<typeof createStarterDeck>[number],
+  );
+  state.focalCard = deed;
+  return deed;
+}
+
+function advanceTurnPastAnyCard(state: GameState, nowMs: number): GameState {
+  const activeId = state.activePlayerId;
+  if (!activeId) return state;
+  if (state.focalCard?.cardKind === "EVENT") {
+    if (!state.focalCard.interactive) {
+      return applyClientEvent(state, activeId, { type: "RESOLVE_EVENT" }, nowMs)
+        .state;
+    }
+    if (state.focalCard.eventId === "evt-flash-dip") {
+      return applyClientEvent(
+        state,
+        activeId,
+        { type: "RESOLVE_FLASH_DIP", shares: 0 },
+        nowMs,
+      ).state;
+    }
+    if (state.focalCard.eventId === "evt-district-grant") {
+      return applyClientEvent(
+        state,
+        activeId,
+        { type: "RESOLVE_DISTRICT_GRANT", neighborhood: "DOWNTOWN" },
+        nowMs,
+      ).state;
+    }
+    return applyClientEvent(state, activeId, { type: "SKIP_BUYOUT" }, nowMs)
+      .state;
+  }
+  return applyClientEvent(state, activeId, { type: "PASS_TURN" }, nowMs).state;
+}
 
 function createStartedMatch(playerCount: number, seed = 42): GameState {
   let state = createLobbyState({
@@ -157,9 +202,7 @@ describe("lobby and turn lifecycle", () => {
 
   it("handles BUY_DEED, insufficient funds, and voluntary 80% SELL_DEED", () => {
     let state = createStartedMatch(3, 17);
-    const deed = state.focalCard;
-    expect(deed).not.toBeNull();
-    if (!deed) return;
+    const deed = ensureFocalDeed(state);
 
     // Make deed affordable if needed
     const p1 = state.players[0];
@@ -185,18 +228,8 @@ describe("lobby and turn lifecycle", () => {
     expect(state.activePlayerId).toBe("p2");
 
     // Advance back to p1's turn on round 2
-    state = applyClientEvent(
-      state,
-      "p2",
-      { type: "PASS_TURN" },
-      T0 + 200,
-    ).state;
-    state = applyClientEvent(
-      state,
-      "p3",
-      { type: "PASS_TURN" },
-      T0 + 300,
-    ).state;
+    state = advanceTurnPastAnyCard(state, T0 + 200);
+    state = advanceTurnPastAnyCard(state, T0 + 300);
     expect(state.phase).toBe("ROUND_SLIP");
     for (const p of state.players) {
       state = applyClientEvent(
@@ -281,10 +314,8 @@ describe("lobby and turn lifecycle", () => {
       expect(secondTrade.error.code).toBe("ALREADY_TRADED_INDEX");
 
     // Passing resets the flag for p2
-    const passed = applyClientEvent(state, "p1", { type: "PASS_TURN" }, T0);
-    expect(passed.ok).toBe(true);
-    if (!passed.ok) return;
-    expect(passed.state.hasTradedIndexThisTurn).toBe(false);
+    const passed = advanceTurnPastAnyCard(state, T0);
+    expect(passed.hasTradedIndexThisTurn).toBe(false);
   });
 
   it("reshuffles discard pile when draw pile empties and handles zero-card edge cleanly", () => {

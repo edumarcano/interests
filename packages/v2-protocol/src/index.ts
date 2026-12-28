@@ -4,13 +4,16 @@ import type {
   LoanPrincipal,
   SecretGoalDefinition,
   SecretGoalId,
+  TableCard,
 } from "@interests/v2-rules";
+import { FLASH_DIP_MAX_SHARES } from "@interests/v2-rules";
 import { z } from "zod";
 
 export const GAME_PHASES = [
   "LOBBY",
   "TURN",
   "AUCTION",
+  "BUYOUT",
   "ROUND_SLIP",
   "FINISHED",
 ] as const;
@@ -18,6 +21,17 @@ export type GamePhase = (typeof GAME_PHASES)[number];
 
 export const ECONOMY_STATE_SCHEMA = z.enum(["BOOM", "STEADY", "CRUNCH"]);
 export const DEED_KIND_SCHEMA = z.enum(["RENTAL", "BUSINESS"]);
+export const NEIGHBORHOOD_SCHEMA = z.enum(["DOWNTOWN", "HARBOR", "MIDTOWN"]);
+export const EVENT_CARD_ID_SCHEMA = z.enum([
+  "evt-roof-repair",
+  "evt-street-fair",
+  "evt-tax-refund",
+  "evt-market-rally",
+  "evt-debt-free",
+  "evt-flash-dip",
+  "evt-district-grant",
+  "evt-buyout-offer",
+]);
 export const LOAN_PRINCIPAL_SCHEMA = z.union([
   z.literal(15_000),
   z.literal(25_000),
@@ -37,6 +51,33 @@ export const CLIENT_EVENT_SCHEMA = z.discriminatedUnion("type", [
   z.object({ type: z.literal("BUY_DEED") }).strict(),
   z.object({ type: z.literal("SEND_TO_AUCTION") }).strict(),
   z.object({ type: z.literal("PASS_TURN") }).strict(),
+  z.object({ type: z.literal("RESOLVE_EVENT") }).strict(),
+  z
+    .object({
+      type: z.literal("RESOLVE_FLASH_DIP"),
+      shares: z.number().int().min(0).max(FLASH_DIP_MAX_SHARES),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("RESOLVE_DISTRICT_GRANT"),
+      neighborhood: NEIGHBORHOOD_SCHEMA,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("INITIATE_BUYOUT"),
+      targetPlayerId: z.string().min(1),
+      deedId: z.string().min(1),
+    })
+    .strict(),
+  z.object({ type: z.literal("SKIP_BUYOUT") }).strict(),
+  z
+    .object({
+      type: z.literal("RESPOND_BUYOUT"),
+      decision: z.enum(["ACCEPT", "DEFEND"]),
+    })
+    .strict(),
   z
     .object({
       type: z.literal("TRADE_INDEX"),
@@ -84,6 +125,9 @@ export const ERROR_CODES = [
   "INVALID_NAME",
   "DUPLICATE_PLAYER",
   "NO_FOCAL_CARD",
+  "NOT_DEED_CARD",
+  "NOT_EVENT_CARD",
+  "INVALID_EVENT_CHOICE",
   "INSUFFICIENT_FUNDS",
   "INSUFFICIENT_SHARES",
   "ALREADY_TRADED_INDEX",
@@ -91,6 +135,9 @@ export const ERROR_CODES = [
   "SELLER_CANNOT_BID",
   "ALREADY_HIGH_BIDDER",
   "AUCTION_EXPIRED",
+  "BUYOUT_EXPIRED",
+  "NOT_BUYOUT_TARGET",
+  "INVALID_BUYOUT_TARGET",
   "LOAN_CAP_REACHED",
   "LOAN_EXCEEDS_FINAL_ROUND",
   "LOAN_REQUEST_OPEN",
@@ -100,6 +147,12 @@ export const ERROR_CODES = [
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export interface TableLogEntry {
+  readonly id: number;
+  readonly round: number;
+  readonly text: string;
+}
 
 export interface ActiveLoanView {
   readonly id: string;
@@ -133,6 +186,15 @@ export interface ActiveAuctionView {
   readonly bidCount: number;
 }
 
+export interface ActiveBuyoutView {
+  readonly attackerId: string;
+  readonly targetPlayerId: string;
+  readonly deed: DeedInstance;
+  readonly offerPrice: number;
+  readonly defenseCost: number;
+  readonly endsAtMs: number;
+}
+
 export interface ForcedDeedSaleEntry {
   readonly instanceId: string;
   readonly name: string;
@@ -144,6 +206,7 @@ export interface RoundSlipPlayerEntry {
   readonly salary: number;
   readonly rentalPayout: number;
   readonly businessPayout: number;
+  readonly neighborhoodBonus: number;
   readonly indexDividend: number;
   readonly livingCost: number;
   readonly loansPaid: number;
@@ -207,10 +270,12 @@ export interface RoomSnapshot {
   readonly indexDividend: number;
   readonly hostPlayerId: string;
   readonly activePlayerId: string | null;
-  readonly focalCard: DeedInstance | null;
+  readonly focalCard: TableCard | null;
   readonly activeAuction: ActiveAuctionView | null;
+  readonly activeBuyout: ActiveBuyoutView | null;
   readonly openLoanRequest: OpenLoanRequestView | null;
   readonly lastRoundSlip: RoundSlipSummary | null;
+  readonly recentLog: readonly TableLogEntry[];
   readonly turnEndsAtMs: number | null;
   readonly roundSlipEndsAtMs: number | null;
   readonly deckRemaining: number;

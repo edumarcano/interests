@@ -74,7 +74,9 @@ export function projectRoomSnapshot(
     hostPlayerId: state.hostPlayerId,
     activePlayerId: state.activePlayerId,
     focalCard: state.focalCard
-      ? { ...state.focalCard, payouts: { ...state.focalCard.payouts } }
+      ? state.focalCard.cardKind === "DEED"
+        ? { ...state.focalCard, payouts: { ...state.focalCard.payouts } }
+        : { ...state.focalCard }
       : null,
     activeAuction: state.activeAuction
       ? {
@@ -82,6 +84,15 @@ export function projectRoomSnapshot(
           deed: {
             ...state.activeAuction.deed,
             payouts: { ...state.activeAuction.deed.payouts },
+          },
+        }
+      : null,
+    activeBuyout: state.activeBuyout
+      ? {
+          ...state.activeBuyout,
+          deed: {
+            ...state.activeBuyout.deed,
+            payouts: { ...state.activeBuyout.deed.payouts },
           },
         }
       : null,
@@ -97,6 +108,7 @@ export function projectRoomSnapshot(
           })),
         }
       : null,
+    recentLog: state.recentLog.map((entry) => ({ ...entry })),
     turnEndsAtMs: state.turnEndsAtMs,
     roundSlipEndsAtMs: state.roundSlipEndsAtMs,
     deckRemaining: state.drawPile.length,

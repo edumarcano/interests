@@ -3,12 +3,14 @@ import type {
   GamePhase,
   OpenLoanRequestView,
   RoundSlipSummary,
+  TableLogEntry,
 } from "@interests/v2-protocol";
 import type {
   DeedInstance,
   EconomyState,
   LoanPrincipal,
   SecretGoalId,
+  TableCard,
 } from "@interests/v2-rules";
 
 export interface LoanRecord {
@@ -34,6 +36,15 @@ export interface AuctionState {
   bidCount: number;
 }
 
+export interface BuyoutState {
+  attackerId: string;
+  targetPlayerId: string;
+  deed: DeedInstance;
+  offerPrice: number;
+  defenseCost: number;
+  endsAtMs: number;
+}
+
 export interface PlayerState {
   id: string;
   name: string;
@@ -57,14 +68,16 @@ export interface GameState {
   players: PlayerState[];
   turnIndex: number;
   activePlayerId: string | null;
-  drawPile: DeedInstance[];
-  discardPile: DeedInstance[];
-  focalCard: DeedInstance | null;
+  drawPile: TableCard[];
+  discardPile: TableCard[];
+  focalCard: TableCard | null;
   hasTradedIndexThisTurn: boolean;
   activeAuction: AuctionState | null;
+  activeBuyout: BuyoutState | null;
   openLoanRequest: OpenLoanRequestView | null;
   loans: LoanRecord[];
   lastRoundSlip: RoundSlipSummary | null;
+  recentLog: TableLogEntry[];
   turnEndsAtMs: number | null;
   roundSlipEndsAtMs: number | null;
   rngState: number;

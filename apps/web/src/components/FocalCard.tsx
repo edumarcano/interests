@@ -1,8 +1,15 @@
 import type { RoomSnapshot } from "@interests/v2-protocol";
 import {
   AUCTION_DURATION_MS,
+  BUYOUT_DURATION_MS,
+  BUYOUT_PREMIUM,
+  FLASH_DIP_MAX_SHARES,
+  FLASH_DIP_PRICE,
   LOAN_TERM_ROUNDS,
   MAX_ACTIVE_BORROWED_LOANS,
+  NEIGHBORHOOD_LABELS,
+  NEIGHBORHOODS,
+  type Neighborhood,
   SECRET_GOALS,
 } from "@interests/v2-rules";
 import {
@@ -12,18 +19,79 @@ import {
   formatSignedMoney,
 } from "../format";
 
+export interface BuyoutTargetChoice {
+  playerId: string;
+  playerName: string;
+  deedId: string;
+  deedName: string;
+  neighborhood: Neighborhood;
+  offerPrice: number;
+  affordable: boolean;
+}
+
 interface FocalCardProps {
   snapshot: RoomSnapshot;
   nowMs: number;
+  selectedDipShares: number;
+  onSelectDipShares: (shares: number) => void;
+  selectedNeighborhood: Neighborhood;
+  onSelectNeighborhood: (neighborhood: Neighborhood) => void;
+  selectedBuyoutTarget: { targetPlayerId: string; deedId: string } | null;
+  onSelectBuyoutTarget: (
+    target: { targetPlayerId: string; deedId: string } | null,
+  ) => void;
   onFundLoan: (loanRequestId: string) => void;
   onOpenLoanSheet: () => void;
   onPassTurn: () => void;
   onLeave: () => void;
 }
 
+function getNeighborhoodHint(
+  ownedInNeighborhood: number,
+  neighborhood: Neighborhood,
+): string | null {
+  const label = NEIGHBORHOOD_LABELS[neighborhood];
+  if (ownedInNeighborhood === 1) {
+    return `Completes your ${label} pair (+$3k/deed/rd)`;
+  }
+  if (ownedInNeighborhood >= 2) {
+    return `Expands your ${label} set (+$3k/deed/rd)`;
+  }
+  return null;
+}
+
+export function getBuyoutTargetChoices(
+  snapshot: RoomSnapshot,
+  attackerCash: number,
+): BuyoutTargetChoice[] {
+  const choices: BuyoutTargetChoice[] = [];
+  for (const player of snapshot.players) {
+    if (player.id === snapshot.myPlayerId) continue;
+    for (const deed of player.deeds) {
+      const offerPrice = deed.cost + BUYOUT_PREMIUM;
+      choices.push({
+        playerId: player.id,
+        playerName: player.name,
+        deedId: deed.instanceId,
+        deedName: deed.name,
+        neighborhood: deed.neighborhood,
+        offerPrice,
+        affordable: attackerCash >= offerPrice,
+      });
+    }
+  }
+  return choices;
+}
+
 export function FocalCard({
   snapshot,
   nowMs,
+  selectedDipShares,
+  onSelectDipShares,
+  selectedNeighborhood,
+  onSelectNeighborhood,
+  selectedBuyoutTarget,
+  onSelectBuyoutTarget,
   onFundLoan,
   onOpenLoanSheet,
   onPassTurn,
@@ -72,8 +140,8 @@ export function FocalCard({
   ) : null;
 
   if (snapshot.phase === "TURN") {
-    const deed = snapshot.focalCard;
-    if (!deed) {
+    const card = snapshot.focalCard;
+    if (!card) {
       return (
         <>
           {loanBanner}
@@ -95,17 +163,152 @@ export function FocalCard({
       );
     }
 
+    if (card.cardKind === "EVENT") {
+      const buyoutChoices =
+        card.eventId === "evt-buyout-offer"
+          ? getBuyoutTargetChoices(snapshot, me?.cash ?? 0)
+          : [];
+
+      return (
+        <>
+          {loanBanner}
+          <section className="ivory-card event-card" data-testid="focal-card">
+            <div className="card-eyebrow-row">
+              <span className="type-badge event">{card.categoryLabel}</span>
+              <span className="card-meta">
+                {isMyTurn
+                  ? "Your turn"
+                  : `${activePlayer?.name ?? "Player"}'s turn`}
+              </span>
+            </div>
+
+            <h2 className="card-title">{card.headline}</h2>
+            <p className="event-desc">{card.description}</p>
+
+            {isMyTurn && card.eventId === "evt-flash-dip" && (
+              <div className="event-choice-row">
+                {Array.from(
+                  { length: FLASH_DIP_MAX_SHARES },
+                  (_, idx) => idx + 1,
+                ).map((shares) => {
+                  const cost = shares * FLASH_DIP_PRICE;
+                  const affordable = (me?.cash ?? 0) >= cost;
+                  return (
+                    <button
+                      key={shares}
+                      type="button"
+                      className={`inline-btn ${selectedDipShares === shares ? "accent" : ""}`}
+                      disabled={!affordable}
+                      onClick={() => onSelectDipShares(shares)}
+                    >
+                      {shares} sh · {formatMoney(cost)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {isMyTurn && card.eventId === "evt-district-grant" && (
+              <div className="event-choice-row">
+                {NEIGHBORHOODS.map((n) => {
+                  const owned =
+                    me?.deeds.filter((d) => d.neighborhood === n).length ?? 0;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`inline-btn ${selectedNeighborhood === n ? "accent" : ""}`}
+                      onClick={() => onSelectNeighborhood(n)}
+                    >
+                      {NEIGHBORHOOD_LABELS[n]} ({owned})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {isMyTurn && card.eventId === "evt-buyout-offer" && (
+              <div className="buyout-target-list">
+                {buyoutChoices.length === 0 ? (
+                  <div className="card-meta">
+                    No rival deeds yet — skip for +$10k Finder&apos;s Fee.
+                  </div>
+                ) : (
+                  buyoutChoices.map((choice) => {
+                    const isSelected =
+                      selectedBuyoutTarget?.targetPlayerId ===
+                        choice.playerId &&
+                      selectedBuyoutTarget?.deedId === choice.deedId;
+                    return (
+                      <button
+                        key={`${choice.playerId}-${choice.deedId}`}
+                        type="button"
+                        className={`buyout-target-btn ${isSelected ? "selected" : ""}`}
+                        disabled={!choice.affordable}
+                        onClick={() =>
+                          onSelectBuyoutTarget(
+                            isSelected
+                              ? null
+                              : {
+                                  targetPlayerId: choice.playerId,
+                                  deedId: choice.deedId,
+                                },
+                          )
+                        }
+                      >
+                        <span style={{ fontWeight: 600 }}>
+                          {choice.playerName} · {choice.deedName}
+                        </span>
+                        <span className="mono">
+                          {formatMoney(choice.offerPrice)}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {canRequestLoan && card.interactive && (
+              <div className="card-footer-row">
+                <span className="card-meta">Event card</span>
+                <button
+                  type="button"
+                  className="quiet-link-btn"
+                  onClick={onOpenLoanSheet}
+                >
+                  Loan
+                </button>
+              </div>
+            )}
+          </section>
+        </>
+      );
+    }
+
+    const deed = card;
     const payout = deed.payouts[snapshot.economy];
+    const ownedInNeighborhood =
+      me?.deeds.filter((d) => d.neighborhood === deed.neighborhood).length ?? 0;
+    const setHint = getNeighborhoodHint(ownedInNeighborhood, deed.neighborhood);
+
     return (
       <>
         {loanBanner}
         <section className="ivory-card" data-testid="focal-card">
           <div className="card-eyebrow-row">
-            <span
-              className={`type-badge ${deed.kind === "RENTAL" ? "rental" : "business"}`}
-            >
-              {deed.kind === "RENTAL" ? "Rental Deed" : "Business Deed"}
-            </span>
+            <div className="badge-group">
+              <span
+                className={`type-badge ${deed.kind === "RENTAL" ? "rental" : "business"}`}
+              >
+                {deed.kind === "RENTAL" ? "Rental" : "Business"}
+              </span>
+              <span
+                className={`type-badge neighborhood ${deed.neighborhood.toLowerCase()}`}
+              >
+                {NEIGHBORHOOD_LABELS[deed.neighborhood]}
+              </span>
+            </div>
             <span className="card-meta">
               {isMyTurn
                 ? "Your turn"
@@ -129,6 +332,12 @@ export function FocalCard({
               </span>
             </div>
           </div>
+
+          {setHint && (
+            <div className="neighborhood-hint" data-testid="neighborhood-hint">
+              {setHint}
+            </div>
+          )}
 
           <div className="card-footer-row">
             <span className="card-meta mono">
@@ -160,6 +369,81 @@ export function FocalCard({
     );
   }
 
+  if (snapshot.phase === "BUYOUT" && snapshot.activeBuyout) {
+    const buyout = snapshot.activeBuyout;
+    const attacker = snapshot.players.find((p) => p.id === buyout.attackerId);
+    const target = snapshot.players.find((p) => p.id === buyout.targetPlayerId);
+    const secondsLeft = formatCountdownSeconds(buyout.endsAtMs, nowMs);
+    const urgent = secondsLeft <= 3;
+    const pct = Math.max(
+      0,
+      Math.min(100, ((buyout.endsAtMs - nowMs) / BUYOUT_DURATION_MS) * 100),
+    );
+
+    return (
+      <section
+        className={`ivory-card ${urgent ? "auction-urgent" : ""}`}
+        data-testid="focal-card"
+      >
+        <div className="card-eyebrow-row">
+          <div className="badge-group">
+            <span className="type-badge crunch">Hostile Buyout</span>
+            <span
+              className={`type-badge neighborhood ${buyout.deed.neighborhood.toLowerCase()}`}
+            >
+              {NEIGHBORHOOD_LABELS[buyout.deed.neighborhood]}
+            </span>
+          </div>
+          <span className="card-meta">
+            {attacker?.name ?? "Rival"} → {target?.name ?? "Owner"}
+          </span>
+        </div>
+
+        <h2 className="card-title">{buyout.deed.name}</h2>
+
+        <div className="card-band">
+          <div className="stat-block">
+            <span className="stat-label">Buyout Offer</span>
+            <span className="stat-value positive">
+              {formatMoney(buyout.offerPrice)}
+            </span>
+          </div>
+          <div className="stat-block">
+            <span className="stat-label">Defend Cost</span>
+            <span className="stat-value negative">
+              {formatMoney(buyout.defenseCost)}
+            </span>
+          </div>
+        </div>
+
+        <div className="auction-timer-wrap">
+          <div className="auction-timer-row">
+            <span className="stat-label">Time Left</span>
+            <span
+              className={`auction-seconds ${urgent ? "urgent" : ""}`}
+              data-testid="buyout-seconds"
+            >
+              {secondsLeft}s
+            </span>
+          </div>
+          <div className="timer-track">
+            <div
+              className={`timer-fill ${urgent ? "urgent" : ""}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="card-footer-row">
+          <span className="card-meta">
+            Timeout auto-defends if cash covers{" "}
+            {formatMoney(buyout.defenseCost)}.
+          </span>
+        </div>
+      </section>
+    );
+  }
+
   if (snapshot.phase === "AUCTION" && snapshot.activeAuction) {
     const auction = snapshot.activeAuction;
     const seller = snapshot.players.find(
@@ -183,7 +467,14 @@ export function FocalCard({
           data-testid="focal-card"
         >
           <div className="card-eyebrow-row">
-            <span className="type-badge crunch">Live Auction</span>
+            <div className="badge-group">
+              <span className="type-badge crunch">Live Auction</span>
+              <span
+                className={`type-badge neighborhood ${auction.deed.neighborhood.toLowerCase()}`}
+              >
+                {NEIGHBORHOOD_LABELS[auction.deed.neighborhood]}
+              </span>
+            </div>
             <span className="card-meta">From {seller?.name ?? "Seller"}</span>
           </div>
 
@@ -283,6 +574,17 @@ export function FocalCard({
                 )}
               </span>
             </div>
+            {myEntry.neighborhoodBonus > 0 && (
+              <div
+                className="slip-line"
+                style={{ color: "var(--status-boom)" }}
+              >
+                <span>Neighborhood Bonus</span>
+                <span className="mono">
+                  {formatSignedMoney(myEntry.neighborhoodBonus)}
+                </span>
+              </div>
+            )}
             <div className="slip-line">
               <span>Living Expenses</span>
               <span className="mono">

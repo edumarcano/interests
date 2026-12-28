@@ -20,21 +20,28 @@ const baseSnapshot: RoomSnapshot = {
   hostPlayerId: "p1",
   activePlayerId: "p1",
   focalCard: {
+    cardKind: "DEED",
     instanceId: "rent-duplex-1",
     templateId: "rent-duplex",
     name: "Elm Street Duplex",
     kind: "RENTAL",
+    neighborhood: "MIDTOWN",
     cost: 40_000,
     payouts: { BOOM: 9_000, STEADY: 7_000, CRUNCH: 6_000 },
     auctionStartPrice: 24_000,
   },
   activeAuction: null,
+  activeBuyout: null,
   openLoanRequest: null,
   lastRoundSlip: null,
+  recentLog: [
+    { id: 1, round: 1, text: "Match started (3 players, 12 rounds)" },
+    { id: 2, round: 2, text: "Bob passed on Downtown Studio" },
+  ],
   turnEndsAtMs: 1_700_000_045_000,
   roundSlipEndsAtMs: null,
-  deckRemaining: 28,
-  discardCount: 3,
+  deckRemaining: 42,
+  discardCount: 5,
   hasTradedIndexThisTurn: false,
   players: [
     {
@@ -139,13 +146,41 @@ describe("Felt & Banknote web components", () => {
     expect(onStartMatch).toHaveBeenCalledOnce();
   });
 
-  it("renders Deed focal card with price, economy payout, and Pass/Loan actions", () => {
+  it("renders Deed focal card with price, neighborhood pill, pair hint, economy payout, and Pass/Loan actions", () => {
     const onPassTurn = vi.fn();
     const onOpenLoanSheet = vi.fn();
+    const snapshotWithPair: RoomSnapshot = {
+      ...baseSnapshot,
+      players: baseSnapshot.players.map((p) =>
+        p.id === "p1"
+          ? {
+              ...p,
+              deeds: [
+                {
+                  instanceId: "rent-triplex-1",
+                  templateId: "rent-triplex",
+                  name: "Corner Triplex",
+                  kind: "RENTAL",
+                  neighborhood: "MIDTOWN",
+                  cost: 50_000,
+                  payouts: { BOOM: 10_000, STEADY: 8_000, CRUNCH: 7_000 },
+                  auctionStartPrice: 30_000,
+                },
+              ],
+            }
+          : p,
+      ),
+    };
     render(
       <FocalCard
-        snapshot={baseSnapshot}
+        snapshot={snapshotWithPair}
         nowMs={1_700_000_000_000}
+        selectedDipShares={1}
+        onSelectDipShares={vi.fn()}
+        selectedNeighborhood="DOWNTOWN"
+        onSelectNeighborhood={vi.fn()}
+        selectedBuyoutTarget={null}
+        onSelectBuyoutTarget={vi.fn()}
         onFundLoan={vi.fn()}
         onOpenLoanSheet={onOpenLoanSheet}
         onPassTurn={onPassTurn}
@@ -154,12 +189,67 @@ describe("Felt & Banknote web components", () => {
     );
 
     expect(screen.getByText("Elm Street Duplex")).toBeTruthy();
+    expect(screen.getByText("Midtown")).toBeTruthy();
+    expect(
+      screen.getByText("Completes your Midtown pair (+$3k/deed/rd)"),
+    ).toBeTruthy();
     expect(screen.getByText("$40k")).toBeTruthy();
     expect(screen.getByText("+$7k")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Pass" }));
     expect(onPassTurn).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Loan" }));
     expect(onOpenLoanSheet).toHaveBeenCalledOnce();
+  });
+
+  it("renders Table Log sheet newest-first and Event cards cleanly", () => {
+    const eventSnap: RoomSnapshot = {
+      ...baseSnapshot,
+      focalCard: {
+        cardKind: "EVENT",
+        instanceId: "evt-street-fair-1",
+        eventId: "evt-street-fair",
+        headline: "Street Festival",
+        categoryLabel: "Table Windfall",
+        description:
+          "Every player collects +$6k per Business Deed owned right now.",
+        interactive: false,
+      },
+    };
+    render(
+      <FocalCard
+        snapshot={eventSnap}
+        nowMs={1_700_000_000_000}
+        selectedDipShares={1}
+        onSelectDipShares={vi.fn()}
+        selectedNeighborhood="DOWNTOWN"
+        onSelectNeighborhood={vi.fn()}
+        selectedBuyoutTarget={null}
+        onSelectBuyoutTarget={vi.fn()}
+        onFundLoan={vi.fn()}
+        onOpenLoanSheet={vi.fn()}
+        onPassTurn={vi.fn()}
+        onLeave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Street Festival")).toBeTruthy();
+    expect(screen.getByText("Table Windfall")).toBeTruthy();
+
+    cleanup();
+    render(
+      <SheetDrawer
+        sheet="log"
+        snapshot={baseSnapshot}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("dialog", { name: "Table Log" })).toBeTruthy();
+    expect(screen.getByText("Bob passed on Downtown Studio")).toBeTruthy();
+    expect(
+      screen.getByText("Match started (3 players, 12 rounds)"),
+    ).toBeTruthy();
   });
 
   it("renders Hand drawer with multi-share Index stepper, Escape dismissal, and 1-tap loan presets", () => {
