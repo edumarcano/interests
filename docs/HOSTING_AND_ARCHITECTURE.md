@@ -56,7 +56,7 @@ Every player receives an allowlisted `RoomSnapshot` projected per-socket by the 
 | `SEND_TO_AUCTION` | `{}` | `TURN` (active player, Deed) |
 | `RESOLVE_EVENT` | `{ choice?: string \| number }` | `TURN` (active player, Event) |
 | `TRADE_INDEX` | `{ deltaShares: number }` | `TURN` (active player) |
-| `SELL_DEED` | `{ deedId: string }` | `TURN` (active player; 100% Boom / 80% Steady / 70% Crunch) |
+| `SELL_DEED` | `{ deedId: string }` | `TURN` (active player; 100% Boom / 80% Steady / 70% Recession) |
 | `SUBMIT_SEALED_BID` | `{ amount: number \| null }` (`null` = Pass) | `AUCTION` (non-active players) |
 | `RESPOND_BUYOUT` | `{ decision: "ACCEPT" \| "DEFEND" }` | `BUYOUT` (target rival) |
 | `DISMISS_REVEAL` | `{}` | `REVEAL` (active player or auto-clear) |

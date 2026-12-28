@@ -18,12 +18,12 @@
 1. Before Round 1, privately **pick 1 of 2 Secret Goals** worth **+$40k** at game end.
 2. On your turn, you privately flip **one Table Card**—either a **Deed** (Rental or Business) or a public **Event Card** that hits the table.
 3. Every Deed has a hidden condition (**Gem**, **Standard**, or **Flawed**). Pay **$5k to Inspect** it privately, then either **Buy it** or **Send it to a 20-second Sealed-Bid Auction** (and pocket a **20% Broker's Cut** if a rival buys it!).
-4. Watch the **Economy**: Rentals stay positive in a **Crunch**, while **Businesses lose −$4k/round**—so over-leveraged players will desperately need **Index liquidity** or **1-tap Player Loans**.
+4. Watch the **Economy**: Rentals stay positive in a **Recession**, while **Businesses lose −$4k/round**—so over-leveraged players will desperately need **Index liquidity** or **1-tap Player Loans**.
 5. After the last round, **highest Net Worth wins**.
 
 ## 3. Core Game Elements
 
-### The 3 Economy States (Real Crunch Pain)
+### The 3 Economy States (Real Recession Pain)
 
 The economy shifts every **2–3 rounds** (with a 1-round forecast badge visible on the table so players can prepare).
 
@@ -31,14 +31,14 @@ The economy shifts every **2–3 rounds** (with a 1-round forecast badge visible
 | :--- | :--- | :--- | :--- | :--- |
 | **Boom** | +$2k payout | +$4k payout | **$13k / share** (+$1k div) | Cash flows freely; businesses surge and shares feel expensive. |
 | **Steady** | Base payout | Base payout | **$10k / share** (+$1k div) | Balanced baseline; normal deal-making. |
-| **Crunch** | −$2k payout | **−$4k flat loss** | **$7k / share** ($0 div) | **Businesses bleed cash!** Liquidity, Rentals, and player loans save lives. |
+| **Recession** | −$2k payout | **−$4k flat loss** | **$7k / share** ($0 div) | **Businesses bleed cash!** Liquidity, Rentals, and player loans save lives. |
 
 ### The 3 Asset Types
 
 | Asset | Typical Cost | Cash Flow (Steady) | Liquidity | What It Teaches |
 | :--- | :--- | :--- | :--- | :--- |
-| **Rental Deed** | $35k–$55k | +$4k–$6k / round | Voluntary sale: 100% Boom / 80% Steady / 70% Crunch (70% forced) | Predictable cash flow and Crunch shelter. |
-| **Business Deed** | $45k–$75k | +$7k–$10k / round | Voluntary sale: 100% Boom / 80% Steady / 70% Crunch (70% forced) | High Boom upside, painful **−$4k/rd Crunch losses**. |
+| **Rental Deed** | $35k–$55k | +$4k–$6k / round | Voluntary sale: 100% Boom / 80% Steady / 70% Recession (70% forced) | Predictable cash flow and Recession shelter. |
+| **Business Deed** | $45k–$75k | +$7k–$10k / round | Voluntary sale: 100% Boom / 80% Steady / 70% Recession (70% forced) | High Boom upside, painful **−$4k/rd Recession losses**. |
 | **Index Fund** | $7k–$13k / share | $0–$1k / share | **Instant** (buy or sell any time on your turn) | Diversification, buying dips, and keeping liquid reserves. |
 
 ### Hidden Deed Conditions & $5k Due Diligence
@@ -75,7 +75,7 @@ Regular turns have **no countdown timer** so players can think, inspect, and tal
 On your turn, you flip **one card** from the mixed Table Deck:
 
 - **If it's a Deed Card (Private to You First):**
-  - Optional: Trade **Index Fund** shares, sell an owned deed back to the bank (**100% Boom / 80% Steady / 70% Crunch** of face value), request a **1-Tap Loan**, or tap **Inspect ($5k)** to check for Gem/Flawed.
+  - Optional: Trade **Index Fund** shares, sell an owned deed back to the bank (**100% Boom / 80% Steady / 70% Recession** of face value), request a **1-Tap Loan**, or tap **Inspect ($5k)** to check for Gem/Flawed.
   - Then choose **1 of 2 mandatory exits (no free discard):**
     1. **Buy at Face Price** — Pay cash and claim the deed immediately.
     2. **Send to Sealed Auction (20s)** — Reveal the deed to the table and start a **20-second Sealed-Bid Auction** for all other players (minimum bid **50% of face price**, or **Pass**). Resolves immediately once all rivals lock in. If a rival wins, **you collect a 20% Broker's Cut** (rounded to nearest $1k) from the bank! If all rivals pass, the deed discards and your turn ends.
@@ -92,7 +92,7 @@ Once every player has taken a turn, all phones flip to the **Round Slip** simult
 - **− $10k** Living Expenses
 - **± Loan Repayments** (auto-settled by the server)
 
-Round Slips wait for all players to tap **Ready** (with a Host **Force Next Round** fallback in the `Table` sheet) so everyone can actually read their Crunch losses and loan settlements.
+Round Slips wait for all players to tap **Ready** (with a Host **Force Next Round** fallback in the `Table` sheet) so everyone can actually read their Recession losses and loan settlements.
 
 ## 5. 1-Tap Player Loans (Table Interaction)
 
@@ -120,9 +120,9 @@ Meeting your chosen Secret Goal at game end awards a flat **+$40k Net Worth bonu
 
 Shuffle **2 copies of the 16 Deeds (32 cards)** together with **2 copies of the 8 Events (16 cards)** at match start (~67% Deeds / ~33% Events). If the draw pile empties, reshuffle discarded deeds and resolved events.
 
-### Rental Deeds (8 Cards — Steady Cash Flow, Crunch Shelter)
+### Rental Deeds (8 Cards — Steady Cash Flow, Recession Shelter)
 
-| ID | Name | Neighborhood | Cost | Steady | Boom (+$2k) | Crunch (−$2k) | Min Sealed Bid (50%) |
+| ID | Name | Neighborhood | Cost | Steady | Boom (+$2k) | Recession (−$2k) | Min Sealed Bid (50%) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `rent-studio` | Downtown Studio | Downtown | $35k | +$4k | +$6k | +$2k | $18k |
 | `rent-duplex` | Elm Street Duplex | Midtown | $40k | +$4k | +$6k | +$2k | $20k |
@@ -133,9 +133,9 @@ Shuffle **2 copies of the 16 Deeds (32 cards)** together with **2 copies of the 
 | `rent-loft` | Warehouse Loft | Downtown | $50k | +$6k | +$8k | +$4k | $25k |
 | `rent-quad` | Garden Quadplex | Harbor | $55k | +$6k | +$8k | +$4k | $28k |
 
-### Business Deeds (8 Cards — High Boom Upside, −$4k Crunch Loss)
+### Business Deeds (8 Cards — High Boom Upside, −$4k Recession Loss)
 
-| ID | Name | Neighborhood | Cost | Steady | Boom (+$4k) | Crunch (Flat) | Min Sealed Bid (50%) |
+| ID | Name | Neighborhood | Cost | Steady | Boom (+$4k) | Recession (Flat) | Min Sealed Bid (50%) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `biz-coffee` | Corner Roastery | Downtown | $45k | +$7k | +$11k | −$4k | $23k |
 | `biz-laundro` | Express Laundromat | Midtown | $50k | +$7k | +$11k | −$4k | $25k |
@@ -151,8 +151,8 @@ Shuffle **2 copies of the 16 Deeds (32 cards)** together with **2 copies of the 
 | ID | Headline | Type | Plain-English Effect |
 | :--- | :--- | :--- | :--- |
 | `evt-roof-repair` | Roof & Plumbing Bill | Cash Pressure | Every player pays **$4k per Rental Deed** owned (cash, then auto-sells Index Shares; never forces deed sale). |
-| `evt-tax-audit` | Property Tax Assessment | Cash Pressure | Every player pays **$3k per Deed** owned (Rentals + Businesses; cash, then Index auto-sell). |
-| `evt-supply-spike` | Supply Chain Crunch | Cash Pressure | Every player pays **$5k per Business Deed** owned (cash, then Index auto-sell). |
+| `evt-tax-audit` | Property Tax Bill | Cash Pressure | Every player pays **$3k per Deed** owned (Rentals + Businesses; cash, then Index auto-sell). |
+| `evt-supply-spike` | Supply Shortage | Cash Pressure | Every player pays **$5k per Business Deed** owned (cash, then Index auto-sell). |
 | `evt-credit-squeeze` | Credit Tightening | Leverage Pressure | Every player with an **unpaid borrowed loan** pays an immediate **$5k** fee; debt-free players collect **+$4k**. |
 | `evt-street-fair` | Street Festival | Opportunity | Every player collects **+$5k per Business Deed** owned right now. |
 | `evt-flash-dip` | Flash Market Dip | Active Choice | Active player may buy **1–3 Index Fund shares at $6k each** right now, or Skip. |
@@ -164,7 +164,7 @@ Shuffle **2 copies of the 16 Deeds (32 cards)** together with **2 copies of the 
 - **Sealed Auction eligibility & ties:** The active player who sends a deed to auction **cannot** bid. Rivals can bid any whole $1k amount from `minBid` (50% face, rounded up) up to `cash + (indexShares * currentIndexPrice)`, or Pass. If two rivals tie for highest sealed bid, the rival **earliest in turn order after the active player** wins.
 - **No bids in Sealed Auction:** If all rivals Pass (or the 20s timer expires with zero bids), the deed discards and no Broker's Cut is paid.
 - **Hostile Buyout timeout:** If the targeted rival does not respond within 20s (Durable Object `Alarm`), they auto-defend if they have $10k cash; otherwise the buyout executes automatically.
-- **Negative Cash on Crunch / Events:** If a Crunch loss or Event bill pushes a player below $0, the server auto-sells **Index Shares** first, then forces a **70% deed sale** (lowest face-cost deed first) if still negative.
+- **Negative Cash on Recession / Events:** If a Recession loss or Event bill pushes a player below $0, the server auto-sells **Index Shares** first, then forces a **70% deed sale** (lowest face-cost deed first) if still negative.
 - **Loan cap:** A player may hold at most **2 active borrowed loans** at once, and cannot request a loan whose repayment round exceeds the final round of the match.
 - **Net Worth tie-breaker:** Highest **liquid cash** wins; if still tied, most **deeds owned**; if still tied, shared victory.
 

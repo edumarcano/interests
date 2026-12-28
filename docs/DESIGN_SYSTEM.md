@@ -19,7 +19,7 @@
 | `--brass-accent` | `#D2AE62` | Borders, active player pips, feed highlight pulse, primary highlights |
 | `--brass-deep` | `#B89042` | Pressed states, double-rule inner hairlines |
 | `--status-boom` | `#2E7D5B` | Boom badge & positive cash flow (`+$`) |
-| `--status-crunch` | `#A93F35` | Crunch badge, loan debt, & negative cash flow (`−$`) |
+| `--status-recession` | `#A93F35` | Recession badge, loan debt, & negative cash flow (`−$`) |
 
 ## 3. Typography & Iconography
 
@@ -32,14 +32,14 @@
 
 ### Lobby Screen (Includes Concise "How to Play")
 
-Below the 4-letter room code, player seat chips (3–6), and invite/QR controls, display a compact **ivory "How to Play" card** (4 short scannable lines: *Pick 1 of 2 Secret Goals*, *Peek & Inspect ($5k) Deeds*, *Buy or Sealed Auction (+20% Broker Cut)*, *Survive the Crunch (−$4k/Business)*) so friends learn the game while waiting for everyone to join.
+Below the 4-letter room code, player seat chips (3–6), and invite/QR controls, display a compact **ivory "How to Play" card** (4 short scannable lines: *Pick 1 of 2 Secret Goals*, *Peek & Inspect ($5k) Deeds*, *Buy or Sealed Auction (+20% Broker Cut)*, *Survive the Recession (−$4k/Business)*) so friends learn the game while waiting for everyone to join.
 
 ### Active Game Table (`100dvh`, zero vertical page overflow on `390×650` and `320×568`)
 
 Strictly divided into **four quiet vertical bands**:
 
 1. **Top Whisper Strip (1 line, ~36px):**
-   - Left: `R4/12` + Economy pill (`Boom`, `Steady`, or `Crunch` + tiny next-round forecast dot).
+   - Left: `R4/12` + Economy pill (`Boom`, `Steady`, or `Recession` + tiny next-round forecast dot).
    - Center/Right: Circular player progress pips (3–6 dots, brass ring on the active player), **`?` Rules icon** (opens the slide-up How to Play & Economy cheat sheet anytime), and **1-tap Sound Mute** SVG toggle.
 2. **2-Line Animated Table Feed (~44px):**
    - Directly below the whisper strip, styled with a crisp **2px antique-brass left rule** on `--felt-surface`.
@@ -49,7 +49,7 @@ Strictly divided into **four quiet vertical bands**:
 3. **Center Stage (1 Focal Card):**
    - Renders **one** warm ivory card with a double-rule brass/ink border:
      - `Goal Select` (Pick 1 of 2 cards at setup)
-     - `Private Deed Card` (Title, Type + Neighborhood pill, Price, Boom/Steady/Crunch payouts, Neighborhood pair hint, and optional `$5k Inspect` stamp revealing Gem / Standard / Flawed)
+     - `Private Deed Card` (Title, Type + Neighborhood pill, Price, Boom/Steady/Recession payouts, Neighborhood pair hint, and optional `$5k Inspect` stamp revealing Gem / Standard / Flawed)
      - `Rival Turn Card` (quiet status card while a rival inspects their private deed, e.g., *"Alex is reviewing a Downtown Business…"*)
      - `Sealed-Bid Auction` (20s countdown, min bid, quick bid stepper + Lock Bid / Pass, lock-status pips for each rival)
      - `Event Card` / `Hostile Buyout` (Headline, category pill, crisp 1-sentence plain-English effect)
