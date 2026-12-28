@@ -26,7 +26,7 @@ Update `ALLOWED_ORIGIN` in [apps/worker/wrangler.toml](../apps/worker/wrangler.t
 pnpm --filter @interests/worker run deploy
 ```
 
-> **Local dev note:** The Vite dev server proxies `/api` to `http://127.0.0.1:8787`, so CORS is bypassed locally. If you run the frontend directly against `VITE_API_BASE_URL=http://127.0.0.1:8787`, add `ALLOWED_ORIGIN=http://127.0.0.1:5173` in `apps/worker/.dev.vars`.
+> **Local dev note:** `apps/worker`'s `dev` script passes `--var ALLOWED_ORIGIN:http://127.0.0.1:5173,http://localhost:5173` so `pnpm dev` accepts local WebSocket upgrades out of the box (Vite's proxy does not rewrite `Origin`). If you use a different local port or origin, add `ALLOWED_ORIGIN=<your-origin>` in `apps/worker/.dev.vars` (gitignored).
 
 ## 4. Playtest Gate (Before Adding Any New Features)
 

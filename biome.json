@@ -37,7 +37,19 @@
                   "@interests/shared": "Legacy v1 package — do not import into v2.",
                   "@interests/simulation": "Legacy v1 package — do not import into v2.",
                   "@interests/server": "Legacy v1 package — do not import into v2."
-                }
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@interests/rules/*",
+                      "@interests/engine/*",
+                      "@interests/shared/*",
+                      "@interests/simulation/*",
+                      "@interests/server/*"
+                    ],
+                    "message": "Legacy v1 package subpath — do not import into v2."
+                  }
+                ]
               }
             }
           }

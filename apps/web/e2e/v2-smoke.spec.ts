@@ -58,11 +58,16 @@ async function assertNoViewportOverflow(page: Page, label: string) {
     expect(metrics.whisper.top, `${label} whisper top`).toBeGreaterThanOrEqual(
       -1,
     );
+    expect(
+      metrics.whisper.left,
+      `${label} whisper left`,
+    ).toBeGreaterThanOrEqual(-1);
     expect(metrics.whisper.right, `${label} whisper right`).toBeLessThanOrEqual(
       metrics.vw + 2,
     );
   }
   if (metrics.tray) {
+    expect(metrics.tray.left, `${label} tray left`).toBeGreaterThanOrEqual(-1);
     expect(
       metrics.tray.bottom,
       `${label} tray clipped below viewport`,
@@ -71,6 +76,12 @@ async function assertNoViewportOverflow(page: Page, label: string) {
       metrics.tray.right,
       `${label} tray horizontal overflow`,
     ).toBeLessThanOrEqual(metrics.vw + 2);
+  }
+  if (metrics.card && metrics.tray) {
+    expect(
+      metrics.card.bottom,
+      `${label} card overlaps tray`,
+    ).toBeLessThanOrEqual(metrics.tray.top + 1);
   }
   if (metrics.whisper && metrics.tray) {
     expect(
@@ -216,14 +227,22 @@ test("4-player full match smoke test with buy, auction, loan, multi-share index,
       )
       .toBe(p4CashBeforeLoan - 15_000);
 
-    // Carol passes, Dana buys 2 Index shares in ONE trade via stepper, then passes
+    // Carol passes, Dana buys 2 Index shares in ONE trade via stepper, verifies cash delta, then passes
     await p3.getByRole("button", { name: "Pass" }).click();
     await expect(p4.getByText("Your turn")).toBeVisible();
+    const p4CashBeforeIndex = parseMoneyK(
+      await p4.getByTestId("my-cash").textContent(),
+    );
     await p4.getByRole("button", { name: "Hand" }).click();
     await p4.getByRole("button", { name: "Increase shares" }).click();
     await expect(p4.getByTestId("index-qty")).toHaveText("2");
     await p4.getByRole("button", { name: /^Buy 2/ }).click();
     await expect(p4.getByText("Index trade used this turn.")).toBeVisible();
+    await expect
+      .poll(async () =>
+        parseMoneyK(await p4.getByTestId("my-cash").textContent()),
+      )
+      .toBe(p4CashBeforeIndex - 20_000);
     await p4.getByRole("button", { name: "Done" }).click();
     await p4.getByRole("button", { name: "Pass" }).click();
 
