@@ -80,3 +80,69 @@ jobs:
             test-results/
           retention-days: 7
 
+  deploy-worker:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [quality, e2e]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-worker-main
+      cancel-in-progress: false
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify Cloudflare deploy secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID repository secret."
+            echo "See docs/DEPLOY_V2.md for one-time setup."
+            exit 1
+          fi
+
+      - name: Deploy Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm --filter @interests/worker run deploy
+
+      - name: Smoke check Worker protocol version
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const src = readFileSync("packages/v2-protocol/src/index.ts", "utf8");
+            const match = /export const PROTOCOL_VERSION = (\d+);/.exec(src);
+            if (!match) throw new Error("Could not read PROTOCOL_VERSION");
+            const expected = Number(match[1]);
+            const url = "https://interests-v2-worker.edumarcano.workers.dev/api/health";
+            for (let attempt = 1; attempt <= 6; attempt += 1) {
+              const res = await fetch(url);
+              if (res.ok) {
+                const body = await res.json();
+                if (body.ok === true && body.protocolVersion === expected) {
+                  console.log(`Health check passed: protocolVersion=${expected}`);
+                  process.exit(0);
+                }
+                console.log(`Attempt ${attempt}: unexpected payload`, body);
+              } else {
+                console.log(`Attempt ${attempt}: HTTP ${res.status}`);
+              }
+              await new Promise((r) => setTimeout(r, 5000));
+            }
+            throw new Error(`Worker health check did not report protocolVersion=${expected}`);
+          '
+

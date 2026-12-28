@@ -1,6 +1,7 @@
 import {
   CREATE_ROOM_REQUEST_SCHEMA,
   JOIN_ROOM_REQUEST_SCHEMA,
+  PROTOCOL_VERSION,
 } from "@interests/v2-protocol";
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from "./code";
 import { getCorsHeaders, isOriginAllowed, jsonResponse } from "./cors";
@@ -36,18 +37,35 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
+      if (!isOriginAllowed(request, env.ALLOWED_ORIGIN)) {
+        return new Response(null, { status: 403, headers: cors });
+      }
       return new Response(null, { status: 204, headers: cors });
     }
 
     if (request.method === "GET" && url.pathname === "/api/health") {
       return jsonResponse(
-        { ok: true, service: "interests-v2-worker" },
+        {
+          ok: true,
+          service: "interests-v2-worker",
+          protocolVersion: PROTOCOL_VERSION,
+        },
         200,
         cors,
       );
     }
 
     if (request.method === "POST" && url.pathname === "/api/rooms") {
+      if (!isOriginAllowed(request, env.ALLOWED_ORIGIN)) {
+        return jsonResponse(
+          {
+            error: "FORBIDDEN_ORIGIN",
+            message: "Origin not allowed. Open the app at its production URL.",
+          },
+          403,
+          cors,
+        );
+      }
       const parsed = CREATE_ROOM_REQUEST_SCHEMA.safeParse(
         await readJsonBody(request),
       );
@@ -94,6 +112,16 @@ export default {
 
     const joinMatch = /^\/api\/rooms\/([^/]+)\/join$/.exec(url.pathname);
     if (request.method === "POST" && joinMatch?.[1]) {
+      if (!isOriginAllowed(request, env.ALLOWED_ORIGIN)) {
+        return jsonResponse(
+          {
+            error: "FORBIDDEN_ORIGIN",
+            message: "Origin not allowed. Open the app at its production URL.",
+          },
+          403,
+          cors,
+        );
+      }
       const code = safeDecodeRoomCode(joinMatch[1]);
       if (!code || !isValidRoomCode(code)) {
         return jsonResponse(
@@ -132,6 +160,16 @@ export default {
 
     const leaveMatch = /^\/api\/rooms\/([^/]+)\/leave$/.exec(url.pathname);
     if (request.method === "POST" && leaveMatch?.[1]) {
+      if (!isOriginAllowed(request, env.ALLOWED_ORIGIN)) {
+        return jsonResponse(
+          {
+            error: "FORBIDDEN_ORIGIN",
+            message: "Origin not allowed. Open the app at its production URL.",
+          },
+          403,
+          cors,
+        );
+      }
       const code = safeDecodeRoomCode(leaveMatch[1]);
       if (!code || !isValidRoomCode(code)) {
         return jsonResponse(

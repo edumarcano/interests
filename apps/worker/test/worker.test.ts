@@ -1,4 +1,8 @@
-import type { RoomJoinResponse, ServerMessage } from "@interests/v2-protocol";
+import {
+  PROTOCOL_VERSION,
+  type RoomJoinResponse,
+  type ServerMessage,
+} from "@interests/v2-protocol";
 import {
   AUCTION_ANTI_SNIPE_WINDOW_MS,
   AUCTION_DURATION_MS,
@@ -15,6 +19,7 @@ import {
   CLEANUP_TTL_MS,
   GameRoom,
   type MinimalDurableObjectContext,
+  ROOM_SCHEMA_VERSION,
   type WebSocketPairFactory,
 } from "../src/gameRoom";
 import worker, { type Env } from "../src/index";
@@ -57,6 +62,7 @@ class FakeRoomSql {
     last_activity_ms: number;
   } | null = null;
   readonly seatTokens = new Map<string, string>();
+  readonly roomMeta = new Map<string, string>();
 
   exec(query: string, ...bindings: unknown[]) {
     const normalized = query.trim().replace(/\s+/g, " ");
@@ -66,6 +72,12 @@ class FakeRoomSql {
     if (normalized.startsWith("SELECT state_json")) {
       return {
         toArray: () => (this.roomStateRow ? [this.roomStateRow] : []),
+      };
+    }
+    if (normalized.startsWith("SELECT value FROM room_meta")) {
+      const val = this.roomMeta.get("schema_version");
+      return {
+        toArray: () => (val !== undefined ? [{ value: val }] : []),
       };
     }
     if (normalized.startsWith("SELECT token, player_id")) {
@@ -85,12 +97,20 @@ class FakeRoomSql {
       };
       return { toArray: () => [] };
     }
+    if (normalized.startsWith("INSERT INTO room_meta")) {
+      this.roomMeta.set("schema_version", bindings[0] as string);
+      return { toArray: () => [] };
+    }
     if (normalized.startsWith("INSERT INTO seat_tokens")) {
       this.seatTokens.set(bindings[0] as string, bindings[1] as string);
       return { toArray: () => [] };
     }
     if (normalized.startsWith("DELETE FROM room_state")) {
       this.roomStateRow = null;
+      return { toArray: () => [] };
+    }
+    if (normalized.startsWith("DELETE FROM room_meta")) {
+      this.roomMeta.clear();
       return { toArray: () => [] };
     }
     if (normalized.startsWith("DELETE FROM seat_tokens")) {
@@ -244,6 +264,34 @@ describe("room codes & worker HTTP API", () => {
       "https://play.interests.app",
     );
 
+    const badPreflight = await worker.fetch(
+      new Request("https://worker.test/api/rooms", {
+        method: "OPTIONS",
+        headers: { Origin: "https://preview.interests.vercel.app" },
+      }),
+      env,
+    );
+    expect(badPreflight.status).toBe(403);
+    expect(badPreflight.headers.get("Access-Control-Allow-Origin")).toBeNull();
+
+    const badOriginPost = await worker.fetch(
+      new Request("https://worker.test/api/rooms", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://preview.interests.vercel.app",
+        },
+        body: JSON.stringify({ displayName: "Alice" }),
+      }),
+      env,
+    );
+    expect(badOriginPost.status).toBe(403);
+    expect(badOriginPost.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    expect(await badOriginPost.json()).toEqual({
+      error: "FORBIDDEN_ORIGIN",
+      message: "Origin not allowed. Open the app at its production URL.",
+    });
+
     const health = await worker.fetch(
       new Request("https://worker.test/api/health"),
       env,
@@ -252,6 +300,7 @@ describe("room codes & worker HTTP API", () => {
     expect(await health.json()).toEqual({
       ok: true,
       service: "interests-v2-worker",
+      protocolVersion: PROTOCOL_VERSION,
     });
 
     const createdRes = await worker.fetch(
@@ -692,12 +741,59 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
     );
 
     expect(h.sql.roomStateRow).not.toBeNull();
+    expect(h.sql.roomMeta.get("schema_version")).toBe(
+      String(ROOM_SCHEMA_VERSION),
+    );
     expect(h.getAlarm()).toBe(startMs + CLEANUP_TTL_MS);
 
     h.setNow(startMs + CLEANUP_TTL_MS);
     await h.room.alarm();
     expect(h.sql.roomStateRow).toBeNull();
     expect(h.sql.seatTokens.size).toBe(0);
+    expect(h.sql.roomMeta.size).toBe(0);
+    expect(h.getAlarm()).toBeNull();
+  });
+
+  it("wipes incompatible legacy room state missing or mismatched schema_version", async () => {
+    const startMs = 1_700_000_000_000;
+    const h = createRoomHarness(startMs);
+    const created = (await (
+      await h.room.fetch(
+        new Request("https://room.internal/init", {
+          method: "POST",
+          body: JSON.stringify({ code: "OLD1", displayName: "Alice" }),
+        }),
+      )
+    ).json()) as RoomJoinResponse;
+
+    // Simulate a pre-versioned room persisted without room_meta schema_version
+    h.sql.roomMeta.clear();
+    const wsRes = await h.room.fetch(
+      new Request(`https://room.internal/ws?token=${created.seatToken}`, {
+        headers: { Upgrade: "websocket" },
+      }),
+    );
+    expect(wsRes.status).toBe(404);
+    expect(h.sql.roomStateRow).toBeNull();
+    expect(h.sql.seatTokens.size).toBe(0);
+    expect(h.sql.roomMeta.size).toBe(0);
+
+    // Simulate a mismatched schema_version room with an active alarm
+    const created2 = (await (
+      await h.room.fetch(
+        new Request("https://room.internal/init", {
+          method: "POST",
+          body: JSON.stringify({ code: "OLD2", displayName: "Alice" }),
+        }),
+      )
+    ).json()) as RoomJoinResponse;
+    expect(created2.seatToken).toBeTruthy();
+    expect(h.getAlarm()).not.toBeNull();
+    h.sql.roomMeta.set("schema_version", "1");
+    await h.room.alarm();
+    expect(h.sql.roomStateRow).toBeNull();
+    expect(h.sql.seatTokens.size).toBe(0);
+    expect(h.sql.roomMeta.size).toBe(0);
     expect(h.getAlarm()).toBeNull();
   });
 
