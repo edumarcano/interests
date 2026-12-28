@@ -1,5 +1,10 @@
 import type { RoomSnapshot } from "@interests/v2-protocol";
-import { AUCTION_DURATION_MS, SECRET_GOALS } from "@interests/v2-rules";
+import {
+  AUCTION_DURATION_MS,
+  LOAN_TERM_ROUNDS,
+  MAX_ACTIVE_BORROWED_LOANS,
+  SECRET_GOALS,
+} from "@interests/v2-rules";
 import {
   formatCountdownSeconds,
   formatEconomyLabel,
@@ -31,8 +36,9 @@ export function FocalCard({
   const canRequestLoan =
     (snapshot.phase === "TURN" || snapshot.phase === "AUCTION") &&
     snapshot.openLoanRequest === null &&
-    snapshot.round + 3 <= snapshot.maxRounds &&
-    (me?.activeLoans.filter((l) => l.borrowerId === me.id).length ?? 0) < 2;
+    snapshot.round + LOAN_TERM_ROUNDS <= snapshot.maxRounds &&
+    (me?.activeLoans.filter((l) => l.borrowerId === me.id).length ?? 0) <
+      MAX_ACTIVE_BORROWED_LOANS;
 
   const openLoan = snapshot.openLoanRequest;
   const loanBorrower = openLoan
@@ -297,10 +303,19 @@ export function FocalCard({
                 className="slip-line"
                 style={{ color: "var(--status-crunch)" }}
               >
-                <span>Forced Sale</span>
+                <span>
+                  Forced Sale ({myEntry.sharesLiquidated} sh,{" "}
+                  {myEntry.deedsForceSold.length}{" "}
+                  {myEntry.deedsForceSold.length === 1 ? "deed" : "deeds"})
+                </span>
                 <span className="mono">
-                  {myEntry.sharesLiquidated} sh ·{" "}
-                  {myEntry.deedsForceSold.length} deed
+                  {formatSignedMoney(
+                    myEntry.shareLiquidationProceeds +
+                      myEntry.deedsForceSold.reduce(
+                        (sum, item) => sum + item.proceeds,
+                        0,
+                      ),
+                  )}
                 </span>
               </div>
             )}

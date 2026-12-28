@@ -143,7 +143,9 @@ export function LobbyRoomView({
   onStartMatch,
   onLeave,
 }: LobbyRoomViewProps) {
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">(
+    "idle",
+  );
   const [showQr, setShowQr] = useState(false);
 
   const isHost = snapshot.myPlayerId === snapshot.hostPlayerId;
@@ -155,10 +157,11 @@ export function LobbyRoomView({
   const handleCopyInvite = async () => {
     try {
       await navigator.clipboard.writeText(inviteUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      setCopyStatus("copied");
+      window.setTimeout(() => setCopyStatus("idle"), 1800);
     } catch {
-      setCopied(false);
+      setCopyStatus("failed");
+      window.setTimeout(() => setCopyStatus("idle"), 2400);
     }
   };
 
@@ -207,7 +210,11 @@ export function LobbyRoomView({
               className="inline-btn"
               onClick={() => void handleCopyInvite()}
             >
-              {copied ? "Copied!" : "Copy Invite"}
+              {copyStatus === "copied"
+                ? "Copied!"
+                : copyStatus === "failed"
+                  ? "Copy blocked"
+                  : "Copy Invite"}
             </button>
             <button
               type="button"

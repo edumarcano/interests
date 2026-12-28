@@ -109,3 +109,21 @@ export async function joinRoom(
   }
   return (await response.json()) as RoomJoinResponse;
 }
+
+export async function leaveRoom(
+  code: string,
+  seatToken: string,
+): Promise<void> {
+  try {
+    await fetch(
+      `${getApiBaseUrl()}/api/rooms/${encodeURIComponent(code.trim().toUpperCase())}/leave`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seatToken }),
+      },
+    );
+  } catch {
+    // Best-effort cleanup when leaving lobby.
+  }
+}

@@ -11,6 +11,7 @@ import {
   clearStoredSession,
   createRoom,
   joinRoom,
+  leaveRoom,
   loadStoredSession,
   type StoredSession,
   saveStoredSession,
@@ -34,9 +35,15 @@ function getInitialRoomParam(): string {
 }
 
 export function App() {
-  const [session, setSession] = useState<StoredSession | null>(() =>
-    loadStoredSession(),
-  );
+  const [session, setSession] = useState<StoredSession | null>(() => {
+    const inviteCode = getInitialRoomParam();
+    const stored = loadStoredSession();
+    if (inviteCode && stored && stored.code !== inviteCode) {
+      clearStoredSession();
+      return null;
+    }
+    return stored;
+  });
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [connected, setConnected] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -56,6 +63,7 @@ export function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const prevSnapRef = useRef<RoomSnapshot | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const clockOffsetRef = useRef<number>(0);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -84,8 +92,11 @@ export function App() {
     if (phase !== "AUCTION" && phase !== "ROUND_SLIP") {
       return;
     }
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 200);
+    setNowMs(Date.now() + clockOffsetRef.current);
+    const id = window.setInterval(
+      () => setNowMs(Date.now() + clockOffsetRef.current),
+      200,
+    );
     return () => window.clearInterval(id);
   }, [phase]);
 
@@ -115,17 +126,21 @@ export function App() {
         const deedBought =
           next.players.reduce((s, p) => s + p.deeds.length, 0) >
           prev.players.reduce((s, p) => s + p.deeds.length, 0);
-        const loanFunded =
-          prev.openLoanRequest !== null && next.openLoanRequest === null;
+        const prevLoanIds = new Set(
+          prev.players.flatMap((p) => p.activeLoans.map((l) => l.id)),
+        );
+        const loanFunded = next.players.some((p) =>
+          p.activeLoans.some((l) => !prevLoanIds.has(l.id)),
+        );
         if (deedBought || loanFunded) {
           sound.play("coinClink");
           return;
         }
-        if (
-          prev.phase === "TURN" &&
+        const enteredTurn = prev.phase !== "TURN";
+        const newDeed =
           next.focalCard?.instanceId &&
-          next.focalCard.instanceId !== prev.focalCard?.instanceId
-        ) {
+          next.focalCard.instanceId !== prev.focalCard?.instanceId;
+        if (enteredTurn || newDeed) {
           sound.play("cardSlide");
         }
       }
@@ -175,7 +190,9 @@ export function App() {
           playTransitionCues(prevSnapRef.current, msg.snapshot);
           prevSnapRef.current = msg.snapshot;
           setSnapshot(msg.snapshot);
-          setNowMs(Date.now());
+          setNowMs(Date.now() + clockOffsetRef.current);
+        } else if (msg.type === "PONG") {
+          clockOffsetRef.current = msg.serverNowMs - Date.now();
         } else if (msg.type === "ERROR") {
           showToast(msg.message);
         }
@@ -268,6 +285,9 @@ export function App() {
   };
 
   const handleLeave = () => {
+    if (session && snapshot?.phase === "LOBBY") {
+      void leaveRoom(session.code, session.seatToken);
+    }
     clearStoredSession();
     prevSnapRef.current = null;
     setActiveSheet(null);

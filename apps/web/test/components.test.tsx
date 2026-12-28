@@ -162,7 +162,7 @@ describe("Felt & Banknote web components", () => {
     expect(onOpenLoanSheet).toHaveBeenCalledOnce();
   });
 
-  it("renders Hand drawer with Index trading and 1-tap loan presets", () => {
+  it("renders Hand drawer with multi-share Index stepper, Escape dismissal, and 1-tap loan presets", () => {
     const onTradeIndex = vi.fn();
     const onRequestLoan = vi.fn();
     const onClose = vi.fn();
@@ -178,11 +178,19 @@ describe("Felt & Banknote web components", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Buy 1" }));
-    expect(onTradeIndex).toHaveBeenCalledWith(1);
+    // Step up to 3 shares and execute single multi-share buy
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    expect(screen.getByTestId("index-qty").textContent).toBe("3");
+    fireEvent.click(screen.getByRole("button", { name: /Buy 3/ }));
+    expect(onTradeIndex).toHaveBeenCalledWith(3);
+
+    // Escape closes even when focus is on window/document
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: /\$25k/ }));
     expect(onRequestLoan).toHaveBeenCalledWith(25_000);
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

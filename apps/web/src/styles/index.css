@@ -809,6 +809,24 @@ input {
   gap: 6px;
 }
 
+.btn-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.share-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stepper-qty {
+  min-width: 22px;
+  text-align: center;
+  font-weight: 600;
+}
+
 .economy-grid {
   display: flex;
   flex-direction: column;
