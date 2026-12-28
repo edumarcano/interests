@@ -588,7 +588,8 @@ input {
 .cash-display {
   display: flex;
   flex-direction: column;
-  line-height: 1.05;
+  gap: 3px;
+  line-height: 1.15;
   flex-shrink: 0;
 }
 
