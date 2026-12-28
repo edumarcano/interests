@@ -1,17 +1,16 @@
 # Interests
 
-A turn-based financial strategy game for four players over a local network, featuring private information, player-to-player financing, business acquisitions, rotating spotlight turns, and deterministic quarterly settlement.
+A lean, cloud-hosted tabletop game of cash flow, liquidity, leverage, and market cycles for 3 to 6 players on mobile.
 
-## Overview
+## Architecture
 
-Interests is built as a modular TypeScript monorepo with strict package boundaries:
+TypeScript monorepo with strict package boundaries:
 
-- **`apps/web`**: Responsive browser client built with React and Vite. Renders player-specific views and local action drafts.
-- **`apps/server`**: Authoritative Fastify and Socket.IO server with SQLite persistence for match state, reconnectable player sessions, and crash recovery.
-- **`packages/engine`**: Authoritative, deterministic game engine. Uses safe-integer cents accounting, seedable PRNG, and recipient-filtered state projections.
-- **`packages/rules`**: Immutable rule definitions, economic parameters, and game schemas.
-- **`packages/shared`**: Common branded IDs, transport protocols, and cross-boundary primitives.
-- **`packages/simulation`**: Automated policy simulations and balance harnesses.
+- **`apps/web`**: React + Vite mobile client (Felt & Banknote UI, Web Audio sound kit, `localStorage` reconnect). Deployed on Vercel.
+- **`apps/worker`**: Cloudflare Worker + SQLite-backed `GameRoom` Durable Object (WebSocket Hibernation API, single-alarm timers, privacy-scoped broadcasts).
+- **`packages/v2-engine`**: Pure deterministic reducer, Mulberry32 PRNG, auction/loan/settlement math, and recipient-scoped projections.
+- **`packages/v2-protocol`**: Zod schemas and wire types (`ClientEvent`, `ServerMessage`, `RoomSnapshot`).
+- **`packages/v2-rules`**: Immutable constants, economy states, starter deck, and secret goals.
 
 ## Getting Started
 
@@ -25,41 +24,34 @@ corepack enable
 pnpm install
 ```
 
-### Running Locally
+### Local Development
 
-To start a local server and host a game on your network:
-
-```bash
-pnpm play
-```
-
-This launches the authoritative server and displays a local LAN address and QR code for four players to join from phones, tablets, or computers on the same network.
-
-For active development with hot module reloading on server and web:
+Start both the local Cloudflare Worker (`127.0.0.1:8787`) and Vite web client (`localhost:5173`):
 
 ```bash
 pnpm dev
 ```
 
-### Verification
+Or run them separately with `pnpm dev:worker` and `pnpm dev:web`.
 
-Run the test and quality suite:
+### Verification
 
 ```bash
 pnpm typecheck    # TypeScript compiler check across all packages
 pnpm lint         # Biome linter and formatter check
 pnpm test         # Vitest unit and integration test suite
-pnpm test:e2e     # Playwright multi-client end-to-end tests
+pnpm test:e2e     # Playwright 4-player E2E smoke test
 ```
 
 ## Documentation
 
-Detailed architecture and game design specifications are located in the `docs/` directory:
+- [Tabletop Rules](docs/TABLETOP_RULES.md)
+- [Hosting and Architecture](docs/HOSTING_AND_ARCHITECTURE.md)
+- [Design System](docs/DESIGN_SYSTEM.md)
+- [Migration Plan](docs/V2_MIGRATION_PLAN.md)
+- [Deployment and Playtest Checklist](docs/DEPLOY_V2.md)
 
-- [Architecture Specification](docs/ARCHITECTURE.md)
-- [Game Design Specification](docs/GAME_DESIGN.md)
-- [Architecture Decisions Log](docs/DECISIONS.md)
-- [Local Play Guide](docs/LOCAL_PLAY.md)
+The earlier v1 simulation prototype is preserved under the `archive/v1-sim` git tag, with its historical docs in `docs/archive/v1/`.
 
 ## License
 
