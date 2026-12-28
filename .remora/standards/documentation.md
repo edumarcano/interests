@@ -18,7 +18,7 @@ Maintain explanations as well as individual facts. Prefer one canonical owner
 with useful pointers over competing descriptions. Retain adequate material;
 editorial preferences are advisory.
 
-Avoid **patch accumulation**—the tendency to append qualifications and historical
+Avoid **patch accumulation**: appending qualifications and historical
 caveats onto stale descriptions. Apply the **documentation refactoring threshold**:
 - **Patch:** Use targeted edits for isolated factual changes (a changed path, default,
 or command flag).
@@ -41,8 +41,8 @@ or "Below is a comprehensive overview".
 2. **Punctuation and syntax hygiene:** Eliminate decorative em-dashes used as
 conversational crutches or filler. Use clean colons, parentheses, or separate
 sentences.
-3. **Banned AI filler tropes:** Avoid marketing buzzwords and conversational padding
-("delve", "tapestry", "seamless", "crucial", "testament to", "rich ecosystem").
+3. **No filler or promotional prose:** Remove buzzwords, intensifiers, and
+conversational padding that add no factual meaning.
 4. **Scannable information hierarchy:** When documenting three or more structured
 items (parameters, flags, configuration options, states), use a Markdown table
 rather than prose paragraphs. Keep explanatory paragraphs short (3 to 4 sentences
