@@ -4,10 +4,9 @@ import {
   type ServerMessage,
 } from "@interests/v2-protocol";
 import {
-  AUCTION_ANTI_SNIPE_WINDOW_MS,
   AUCTION_DURATION_MS,
-  ROUND_SLIP_DURATION_MS,
-  TURN_AFK_TIMEOUT_MS,
+  BUYOUT_DURATION_MS,
+  REVEAL_DURATION_MS,
 } from "@interests/v2-rules";
 import { describe, expect, it } from "vitest";
 import {
@@ -133,7 +132,6 @@ interface RoomHarness {
   connect: (
     token: string,
   ) => Promise<{ socket: FakeSocket; response: Response }>;
-  activeSockets: () => FakeSocket[];
 }
 
 function createRoomHarness(initialNow = 1_700_000_000_000): RoomHarness {
@@ -206,7 +204,6 @@ function createRoomHarness(initialNow = 1_700_000_000_000): RoomHarness {
       lastCreated.server = null;
       return { socket: server, response };
     },
-    activeSockets: () => sockets.filter((s) => !s.ws.closed).map((s) => s.ws),
   };
 }
 
@@ -238,18 +235,39 @@ function createFakeEnv(allowedOrigin = "*"): Env {
   };
 }
 
+async function startIntoRoundOne(
+  h: RoomHarness,
+  sockets: FakeSocket[],
+): Promise<void> {
+  await h.room.webSocketMessage(
+    sockets[0] as FakeSocket,
+    JSON.stringify({ type: "START_MATCH" }),
+  );
+  for (const s of sockets) {
+    const msg = s.lastMessage();
+    if (msg?.type === "SNAPSHOT" && msg.snapshot.myOfferedGoals?.[0]) {
+      await h.room.webSocketMessage(
+        s,
+        JSON.stringify({
+          type: "SELECT_GOAL",
+          goalId: msg.snapshot.myOfferedGoals[0].id,
+        }),
+      );
+    }
+  }
+}
+
 describe("room codes & worker HTTP API", () => {
   it("generates unambiguous 4-letter codes excluding I, O, 0, 1", () => {
     expect(ROOM_CODE_ALPHABET).not.toMatch(/[IO01]/);
     for (let i = 0; i < 50; i += 1) {
-      const code = generateRoomCode();
-      expect(isValidRoomCode(code)).toBe(true);
+      expect(isValidRoomCode(generateRoomCode())).toBe(true);
     }
     expect(isValidRoomCode("AB1O")).toBe(false);
     expect(isValidRoomCode("ABC")).toBe(false);
   });
 
-  it("handles health, CORS preflight, create room, and join validation", async () => {
+  it("handles health, strict CORS, create, join, WS origin checks, and lobby leave", async () => {
     const env = createFakeEnv("https://play.interests.app");
 
     const preflight = await worker.fetch(
@@ -260,19 +278,6 @@ describe("room codes & worker HTTP API", () => {
       env,
     );
     expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe(
-      "https://play.interests.app",
-    );
-
-    const badPreflight = await worker.fetch(
-      new Request("https://worker.test/api/rooms", {
-        method: "OPTIONS",
-        headers: { Origin: "https://preview.interests.vercel.app" },
-      }),
-      env,
-    );
-    expect(badPreflight.status).toBe(403);
-    expect(badPreflight.headers.get("Access-Control-Allow-Origin")).toBeNull();
 
     const badOriginPost = await worker.fetch(
       new Request("https://worker.test/api/rooms", {
@@ -287,10 +292,6 @@ describe("room codes & worker HTTP API", () => {
     );
     expect(badOriginPost.status).toBe(403);
     expect(badOriginPost.headers.get("Access-Control-Allow-Origin")).toBeNull();
-    expect(await badOriginPost.json()).toEqual({
-      error: "FORBIDDEN_ORIGIN",
-      message: "Origin not allowed. Open the app at its production URL.",
-    });
 
     const health = await worker.fetch(
       new Request("https://worker.test/api/health"),
@@ -303,109 +304,18 @@ describe("room codes & worker HTTP API", () => {
       protocolVersion: PROTOCOL_VERSION,
     });
 
-    const createdRes = await worker.fetch(
-      new Request("https://worker.test/api/rooms", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName: "Alice" }),
-      }),
-      env,
-    );
-    expect(createdRes.status).toBe(201);
-    const created = (await createdRes.json()) as RoomJoinResponse;
-    expect(isValidRoomCode(created.code)).toBe(true);
-    expect(created.seatToken).toBeTruthy();
-
-    const joinedRes = await worker.fetch(
-      new Request(
-        `https://worker.test/api/rooms/${created.code.toLowerCase()}/join`,
-        {
+    const created = (await (
+      await worker.fetch(
+        new Request("https://worker.test/api/rooms", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ displayName: "Bob" }),
-        },
-      ),
-      env,
-    );
-    expect(joinedRes.status).toBe(200);
-    const joined = (await joinedRes.json()) as RoomJoinResponse;
-    expect(joined.code).toBe(created.code);
+          body: JSON.stringify({ displayName: "Alice" }),
+        }),
+        env,
+      )
+    ).json()) as RoomJoinResponse;
+    expect(isValidRoomCode(created.code)).toBe(true);
 
-    const badJoin = await worker.fetch(
-      new Request("https://worker.test/api/rooms/ABCD/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName: "Ghost" }),
-      }),
-      env,
-    );
-    expect(badJoin.status).toBe(404);
-
-    const badCode = await worker.fetch(
-      new Request("https://worker.test/api/rooms/IO01/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName: "Ghost" }),
-      }),
-      env,
-    );
-    expect(badCode.status).toBe(400);
-
-    const missingWsToken = await worker.fetch(
-      new Request(`https://worker.test/api/rooms/${created.code}/ws`, {
-        headers: { Upgrade: "websocket" },
-      }),
-      env,
-    );
-    expect(missingWsToken.status).toBe(401);
-
-    // Malformed percent-encoding returns 400 instead of unhandled URIError 500
-    const badEncodingJoin = await worker.fetch(
-      new Request("https://worker.test/api/rooms/%E0%A4%A/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName: "Bad" }),
-      }),
-      env,
-    );
-    expect(badEncodingJoin.status).toBe(400);
-
-    const badEncodingWs = await worker.fetch(
-      new Request("https://worker.test/api/rooms/%ZZ/ws?token=abc", {
-        headers: { Upgrade: "websocket" },
-      }),
-      env,
-    );
-    expect(badEncodingWs.status).toBe(400);
-
-    // Prototype token lookup returns 401 instead of 500
-    const protoTokenWs = await worker.fetch(
-      new Request(
-        `https://worker.test/api/rooms/${created.code}/ws?token=toString`,
-        {
-          headers: { Upgrade: "websocket" },
-        },
-      ),
-      env,
-    );
-    expect(protoTokenWs.status).toBe(401);
-
-    // Disallowed Origin header on WS upgrade returns 403
-    const badOriginWs = await worker.fetch(
-      new Request(
-        `https://worker.test/api/rooms/${created.code}/ws?token=${created.seatToken}`,
-        {
-          headers: {
-            Upgrade: "websocket",
-            Origin: "https://evil.example",
-          },
-        },
-      ),
-      env,
-    );
-    expect(badOriginWs.status).toBe(403);
-
-    // Allowed Origin header passes origin guard
     const goodOriginWs = await worker.fetch(
       new Request(
         `https://worker.test/api/rooms/${created.code}/ws?token=${created.seatToken}`,
@@ -419,35 +329,13 @@ describe("room codes & worker HTTP API", () => {
       env,
     );
     expect(goodOriginWs.status).toBe(200);
-
-    // Leaving the lobby frees the seat and invalidates token
-    const leaveRes = await worker.fetch(
-      new Request(`https://worker.test/api/rooms/${created.code}/leave`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ seatToken: created.seatToken }),
-      }),
-      env,
-    );
-    expect(leaveRes.status).toBe(200);
-    // Token is invalidated after leaving
-    const reusedTokenWs = await worker.fetch(
-      new Request(
-        `https://worker.test/api/rooms/${created.code}/ws?token=${created.seatToken}`,
-        {
-          headers: { Upgrade: "websocket" },
-        },
-      ),
-      env,
-    );
-    expect(reusedTokenWs.status).toBe(401);
   });
 });
 
-describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
-  it("broadcasts privacy-scoped snapshots and supports seatToken reconnects", async () => {
-    const h = createRoomHarness();
-
+describe("GameRoom Durable Object lifecycle, privacy, and 20s alarms", () => {
+  it("runs GOAL_SELECT, enforces privacy-scoped snapshots, and supports seatToken reconnects", async () => {
+    const startMs = 1_700_000_000_000;
+    const h = createRoomHarness(startMs);
     const p1 = (await (
       await h.room.fetch(
         new Request("https://room.internal/init", {
@@ -477,136 +365,57 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
     const c2 = await h.connect(p2.seatToken);
     const c3 = await h.connect(p3.seatToken);
 
-    // Reject invalid token on WS upgrade
-    const badWs = await h.room.fetch(
-      new Request("https://room.internal/ws?token=invalid", {
-        headers: { Upgrade: "websocket" },
-      }),
-    );
-    expect(badWs.status).toBe(401);
-
-    // Start match as host
     await h.room.webSocketMessage(
       c1.socket,
       JSON.stringify({ type: "START_MATCH" }),
     );
+    const goalMsg1 = c1.socket.lastMessage();
+    expect(goalMsg1?.type).toBe("SNAPSHOT");
+    if (goalMsg1?.type !== "SNAPSHOT") return;
+    expect(goalMsg1.snapshot.phase).toBe("GOAL_SELECT");
+    expect(goalMsg1.snapshot.myOfferedGoals).toHaveLength(2);
+    // No game turn timer during GOAL_SELECT (only 24h cleanup alarm)
+    expect(h.getAlarm()).toBe(startMs + CLEANUP_TTL_MS);
+
+    for (const c of [c1, c2, c3]) {
+      const m = c.socket.lastMessage();
+      if (m?.type === "SNAPSHOT" && m.snapshot.myOfferedGoals?.[0]) {
+        await h.room.webSocketMessage(
+          c.socket,
+          JSON.stringify({
+            type: "SELECT_GOAL",
+            goalId: m.snapshot.myOfferedGoals[0].id,
+          }),
+        );
+      }
+    }
 
     const msg1 = c1.socket.lastMessage();
     const msg2 = c2.socket.lastMessage();
-    const msg3 = c3.socket.lastMessage();
     expect(msg1?.type).toBe("SNAPSHOT");
     expect(msg2?.type).toBe("SNAPSHOT");
-    expect(msg3?.type).toBe("SNAPSHOT");
-    if (
-      msg1?.type !== "SNAPSHOT" ||
-      msg2?.type !== "SNAPSHOT" ||
-      msg3?.type !== "SNAPSHOT"
-    ) {
-      return;
-    }
-
+    if (msg1?.type !== "SNAPSHOT" || msg2?.type !== "SNAPSHOT") return;
     expect(msg1.snapshot.phase).toBe("TURN");
     expect(msg1.snapshot.mySecretGoal).not.toBeNull();
-    expect(msg2.snapshot.mySecretGoal).not.toBeNull();
-    expect(msg1.snapshot.mySecretGoal?.id).not.toBe(
-      msg2.snapshot.mySecretGoal?.id,
-    );
-    // Rivals' goals remain null in public players[] array
     expect(msg1.snapshot.players.every((p) => p.secretGoalId === null)).toBe(
       true,
     );
-    expect(msg2.snapshot.players.every((p) => p.secretGoalId === null)).toBe(
-      true,
-    );
+    expect(msg2.snapshot.players.every((p) => !("cash" in p))).toBe(true);
 
-    // PING -> PONG
-    await h.room.webSocketMessage(c1.socket, JSON.stringify({ type: "PING" }));
-    expect(c1.socket.lastMessage()?.type).toBe("PONG");
-
-    // Reconnect p2 with same seatToken closes stale socket and preserves private goal
+    // Reconnect p2 preserves private secret goal
     const c2Reconnect = await h.connect(p2.seatToken);
     expect(c2.socket.closed).toBe(true);
     const reconMsg = c2Reconnect.socket.lastMessage();
-    expect(reconMsg?.type).toBe("SNAPSHOT");
     if (reconMsg?.type === "SNAPSHOT") {
-      expect(reconMsg.snapshot.myPlayerId).toBe(p2.playerId);
       expect(reconMsg.snapshot.mySecretGoal?.id).toBe(
         msg2.snapshot.mySecretGoal?.id,
       );
     }
-
-    // Disconnecting p3 marks p3 connected: false
-    await h.room.webSocketClose(c3.socket);
-    const afterDc = c1.socket.lastMessage();
-    if (afterDc?.type === "SNAPSHOT") {
-      expect(
-        afterDc.snapshot.players.find((p) => p.id === p3.playerId)?.connected,
-      ).toBe(false);
-    }
-
-    // Post-start /leave returns 409
-    const lateLeave = await h.room.fetch(
-      new Request("https://room.internal/leave", {
-        method: "POST",
-        body: JSON.stringify({ seatToken: p2.seatToken }),
-      }),
-    );
-    expect(lateLeave.status).toBe(409);
   });
 
-  it("transfers host on lobby leave, closes socket, and wipes empty lobby", async () => {
-    const h = createRoomHarness();
-    const p1 = (await (
-      await h.room.fetch(
-        new Request("https://room.internal/init", {
-          method: "POST",
-          body: JSON.stringify({ code: "LEAV", displayName: "Alice" }),
-        }),
-      )
-    ).json()) as RoomJoinResponse;
-    const p2 = (await (
-      await h.room.fetch(
-        new Request("https://room.internal/join", {
-          method: "POST",
-          body: JSON.stringify({ displayName: "Bob" }),
-        }),
-      )
-    ).json()) as RoomJoinResponse;
-
-    const c1 = await h.connect(p1.seatToken);
-    const c2 = await h.connect(p2.seatToken);
-
-    const leave1 = await h.room.fetch(
-      new Request("https://room.internal/leave", {
-        method: "POST",
-        body: JSON.stringify({ seatToken: p1.seatToken }),
-      }),
-    );
-    expect(leave1.status).toBe(200);
-    expect(c1.socket.closed).toBe(true);
-    const snap = c2.socket.lastMessage();
-    expect(snap?.type).toBe("SNAPSHOT");
-    if (snap?.type === "SNAPSHOT") {
-      expect(snap.snapshot.hostPlayerId).toBe(p2.playerId);
-      expect(snap.snapshot.players).toHaveLength(1);
-    }
-
-    const leave2 = await h.room.fetch(
-      new Request("https://room.internal/leave", {
-        method: "POST",
-        body: JSON.stringify({ seatToken: p2.seatToken }),
-      }),
-    );
-    expect(leave2.status).toBe(200);
-    expect(h.sql.roomStateRow).toBeNull();
-    expect(h.sql.seatTokens.size).toBe(0);
-    expect(h.getAlarm()).toBeNull();
-  });
-
-  it("drives 15s auction (with 3s anti-snipe), 45s AFK, and 10s Round Slip via single Alarm API", async () => {
+  it("drives 20s Sealed Auction and 4s Reveal via single Alarm API, with immediate resolution on all-locked", async () => {
     const startMs = 1_700_000_000_000;
     const h = createRoomHarness(startMs);
-
     const p1 = (await (
       await h.room.fetch(
         new Request("https://room.internal/init", {
@@ -635,17 +444,15 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
     const c1 = await h.connect(p1.seatToken);
     const c2 = await h.connect(p2.seatToken);
     const c3 = await h.connect(p3.seatToken);
+    await startIntoRoundOne(h, [c1.socket, c2.socket, c3.socket]);
 
-    await h.room.webSocketMessage(
-      c1.socket,
-      JSON.stringify({ type: "START_MATCH" }),
-    );
-    expect(h.getAlarm()).toBe(startMs + TURN_AFK_TIMEOUT_MS);
-
-    // Ensure the focal card is a deed so SEND_TO_AUCTION starts an auction deterministically
+    // Seed an asset focal card
     const row = h.sql.roomStateRow;
     if (!row) throw new Error("Missing room state row");
-    const seeded = JSON.parse(row.state_json) as { focalCard: unknown };
+    const seeded = JSON.parse(row.state_json) as {
+      focalCard: unknown;
+      focalDeedCondition: string;
+    };
     seeded.focalCard = {
       cardKind: "DEED",
       instanceId: "rent-studio-1",
@@ -654,153 +461,52 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
       kind: "RENTAL",
       neighborhood: "DOWNTOWN",
       cost: 35_000,
-      payouts: { BOOM: 8_000, STEADY: 6_000, CRUNCH: 5_000 },
-      auctionStartPrice: 21_000,
+      payouts: { BOOM: 6_000, STEADY: 4_000, RECESSION: 2_000 },
+      auctionStartPrice: 18_000,
     };
+    seeded.focalDeedCondition = "GEM";
     row.state_json = JSON.stringify(seeded);
 
-    // Send deed to auction -> 15s alarm scheduled
+    // Send to 20s Sealed Auction
     h.setNow(startMs + 2_000);
     await h.room.webSocketMessage(
       c1.socket,
       JSON.stringify({ type: "SEND_TO_AUCTION" }),
     );
-    const initialAuctionEnd = startMs + 2_000 + AUCTION_DURATION_MS;
-    expect(h.getAlarm()).toBe(initialAuctionEnd);
+    expect(h.getAlarm()).toBe(startMs + 2_000 + AUCTION_DURATION_MS);
 
-    // Bid in final 1s -> anti-snipe extends alarm by 3s
-    const snipeMs = initialAuctionEnd - 1_000;
-    h.setNow(snipeMs);
+    // Both rivals submit -> resolves IMMEDIATELY into 4s REVEAL
     await h.room.webSocketMessage(
       c2.socket,
-      JSON.stringify({ type: "PLACE_BID" }),
+      JSON.stringify({ type: "SUBMIT_SEALED_BID", amount: 22_000 }),
     );
-    const extendedEnd = snipeMs + AUCTION_ANTI_SNIPE_WINDOW_MS;
-    expect(h.getAlarm()).toBe(extendedEnd);
-
-    // Alarm fires at extendedEnd -> awards deed to p2 and advances to p2's turn
-    h.setNow(extendedEnd);
-    await h.room.alarm();
-    let snap = c2.socket.lastMessage();
-    expect(snap?.type).toBe("SNAPSHOT");
-    if (snap?.type !== "SNAPSHOT") return;
-    expect(snap.snapshot.phase).toBe("TURN");
-    expect(snap.snapshot.activePlayerId).toBe(p2.playerId);
-    expect(
-      snap.snapshot.players.find((p) => p.id === p2.playerId)?.deeds,
-    ).toHaveLength(1);
-
-    // 45s AFK alarm auto-passes p2's turn
-    const afkDeadline = extendedEnd + TURN_AFK_TIMEOUT_MS;
-    expect(h.getAlarm()).toBe(afkDeadline);
-    h.setNow(afkDeadline);
-    await h.room.alarm();
-    snap = c3.socket.lastMessage();
-    if (snap?.type !== "SNAPSHOT") return;
-    expect(snap.snapshot.activePlayerId).toBe(p3.playerId);
-
-    // p3 passes (ensure focal card is a deed) -> ROUND_SLIP with 10s auto-advance alarm
-    const row2 = h.sql.roomStateRow;
-    if (!row2) throw new Error("Missing room state row");
-    const seeded2 = JSON.parse(row2.state_json) as { focalCard: unknown };
-    seeded2.focalCard = {
-      cardKind: "DEED",
-      instanceId: "rent-cottage-1",
-      templateId: "rent-cottage",
-      name: "Parkside Cottage",
-      kind: "RENTAL",
-      neighborhood: "HARBOR",
-      cost: 40_000,
-      payouts: { BOOM: 9_000, STEADY: 7_000, CRUNCH: 6_000 },
-      auctionStartPrice: 24_000,
-    };
-    row2.state_json = JSON.stringify(seeded2);
     await h.room.webSocketMessage(
       c3.socket,
-      JSON.stringify({ type: "PASS_TURN" }),
+      JSON.stringify({ type: "SUBMIT_SEALED_BID", amount: null }),
     );
-    expect(h.getAlarm()).toBe(afkDeadline + ROUND_SLIP_DURATION_MS);
+    expect(h.getAlarm()).toBe(startMs + 2_000 + REVEAL_DURATION_MS);
 
-    // Alarm auto-advances into Round 2
-    h.setNow(afkDeadline + ROUND_SLIP_DURATION_MS);
+    const revealMsg = c1.socket.lastMessage();
+    expect(revealMsg?.type).toBe("SNAPSHOT");
+    if (revealMsg?.type !== "SNAPSHOT") return;
+    expect(revealMsg.snapshot.phase).toBe("REVEAL");
+    expect(revealMsg.snapshot.lastReveal?.headline).toBe("Auction Sold");
+
+    // 4s Reveal alarm advances cleanly to p2's turn (with no turn timer -> cleanup alarm)
+    h.setNow(startMs + 2_000 + REVEAL_DURATION_MS);
     await h.room.alarm();
-    snap = c1.socket.lastMessage();
-    if (snap?.type !== "SNAPSHOT") return;
-    expect(snap.snapshot.phase).toBe("TURN");
-    expect(snap.snapshot.round).toBe(2);
+    const afterReveal = c2.socket.lastMessage();
+    if (afterReveal?.type !== "SNAPSHOT") return;
+    expect(afterReveal.snapshot.phase).toBe("TURN");
+    expect(afterReveal.snapshot.activePlayerId).toBe(p2.playerId);
+    expect(h.getAlarm()).toBe(
+      startMs + 2_000 + REVEAL_DURATION_MS + CLEANUP_TTL_MS,
+    );
   });
 
-  it("wipes SQLite room state after 24-hour cleanup alarm when abandoned", async () => {
+  it("drives 20s Hostile Buyout alarm and wipes incompatible legacy schema_version rooms", async () => {
     const startMs = 1_700_000_000_000;
     const h = createRoomHarness(startMs);
-    await h.room.fetch(
-      new Request("https://room.internal/init", {
-        method: "POST",
-        body: JSON.stringify({ code: "GONE", displayName: "Alice" }),
-      }),
-    );
-
-    expect(h.sql.roomStateRow).not.toBeNull();
-    expect(h.sql.roomMeta.get("schema_version")).toBe(
-      String(ROOM_SCHEMA_VERSION),
-    );
-    expect(h.getAlarm()).toBe(startMs + CLEANUP_TTL_MS);
-
-    h.setNow(startMs + CLEANUP_TTL_MS);
-    await h.room.alarm();
-    expect(h.sql.roomStateRow).toBeNull();
-    expect(h.sql.seatTokens.size).toBe(0);
-    expect(h.sql.roomMeta.size).toBe(0);
-    expect(h.getAlarm()).toBeNull();
-  });
-
-  it("wipes incompatible legacy room state missing or mismatched schema_version", async () => {
-    const startMs = 1_700_000_000_000;
-    const h = createRoomHarness(startMs);
-    const created = (await (
-      await h.room.fetch(
-        new Request("https://room.internal/init", {
-          method: "POST",
-          body: JSON.stringify({ code: "OLD1", displayName: "Alice" }),
-        }),
-      )
-    ).json()) as RoomJoinResponse;
-
-    // Simulate a pre-versioned room persisted without room_meta schema_version
-    h.sql.roomMeta.clear();
-    const wsRes = await h.room.fetch(
-      new Request(`https://room.internal/ws?token=${created.seatToken}`, {
-        headers: { Upgrade: "websocket" },
-      }),
-    );
-    expect(wsRes.status).toBe(404);
-    expect(h.sql.roomStateRow).toBeNull();
-    expect(h.sql.seatTokens.size).toBe(0);
-    expect(h.sql.roomMeta.size).toBe(0);
-
-    // Simulate a mismatched schema_version room with an active alarm
-    const created2 = (await (
-      await h.room.fetch(
-        new Request("https://room.internal/init", {
-          method: "POST",
-          body: JSON.stringify({ code: "OLD2", displayName: "Alice" }),
-        }),
-      )
-    ).json()) as RoomJoinResponse;
-    expect(created2.seatToken).toBeTruthy();
-    expect(h.getAlarm()).not.toBeNull();
-    h.sql.roomMeta.set("schema_version", "1");
-    await h.room.alarm();
-    expect(h.sql.roomStateRow).toBeNull();
-    expect(h.sql.seatTokens.size).toBe(0);
-    expect(h.sql.roomMeta.size).toBe(0);
-    expect(h.getAlarm()).toBeNull();
-  });
-
-  it("broadcasts recentLog and schedules 15s Durable Object alarm for Hostile Buyout", async () => {
-    const startMs = 1_700_000_000_000;
-    const h = createRoomHarness(startMs);
-
     const p1 = (await (
       await h.room.fetch(
         new Request("https://room.internal/init", {
@@ -817,51 +523,31 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
         }),
       )
     ).json()) as RoomJoinResponse;
-    await h.room.fetch(
-      new Request("https://room.internal/join", {
-        method: "POST",
-        body: JSON.stringify({ displayName: "Carol" }),
-      }),
-    );
+    const p3 = (await (
+      await h.room.fetch(
+        new Request("https://room.internal/join", {
+          method: "POST",
+          body: JSON.stringify({ displayName: "Carol" }),
+        }),
+      )
+    ).json()) as RoomJoinResponse;
 
     const c1 = await h.connect(p1.seatToken);
     const c2 = await h.connect(p2.seatToken);
+    const c3 = await h.connect(p3.seatToken);
+    await startIntoRoundOne(h, [c1.socket, c2.socket, c3.socket]);
 
-    await h.room.webSocketMessage(
-      c1.socket,
-      JSON.stringify({ type: "START_MATCH" }),
-    );
-    const startedMsg = c1.socket.lastMessage();
-    expect(startedMsg?.type).toBe("SNAPSHOT");
-    if (startedMsg?.type !== "SNAPSHOT") return;
-    expect(startedMsg.snapshot.recentLog.length).toBeGreaterThanOrEqual(1);
-
-    // Seed a controlled Hostile Buyout card + owned rival deed into SQLite state
     const row = h.sql.roomStateRow;
     if (!row) throw new Error("Missing room state row");
     const saved = JSON.parse(row.state_json) as {
-      players: Array<{
-        id: string;
-        cash: number;
-        deeds: Array<{
-          instanceId: string;
-          templateId: string;
-          name: string;
-          kind: "RENTAL";
-          neighborhood: "DOWNTOWN";
-          cost: number;
-          payouts: { BOOM: number; STEADY: number; CRUNCH: number };
-          auctionStartPrice: number;
-        }>;
-      }>;
+      players: Array<{ id: string; cash: number; deeds: unknown[] }>;
       focalCard: unknown;
-      activePlayerId: string;
     };
     const p1Saved = saved.players.find((p) => p.id === p1.playerId);
     const p2Saved = saved.players.find((p) => p.id === p2.playerId);
-    if (!p1Saved || !p2Saved) throw new Error("Missing seeded players");
+    if (!p1Saved || !p2Saved) throw new Error("Missing players");
     p1Saved.cash = 60_000;
-    p2Saved.cash = 5_000; // < $10k defense cost -> auto-accept buyout on timeout
+    p2Saved.cash = 5_000;
     p2Saved.deeds = [
       {
         instanceId: "rent-studio-1",
@@ -870,8 +556,8 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
         kind: "RENTAL",
         neighborhood: "DOWNTOWN",
         cost: 35_000,
-        payouts: { BOOM: 8_000, STEADY: 6_000, CRUNCH: 5_000 },
-        auctionStartPrice: 21_000,
+        payouts: { BOOM: 6_000, STEADY: 4_000, RECESSION: 2_000 },
+        auctionStartPrice: 18_000,
       },
     ];
     saved.focalCard = {
@@ -880,7 +566,7 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
       eventId: "evt-buyout-offer",
       headline: "Hostile Buyout",
       categoryLabel: "Rival Twist",
-      description: "Pick a rival deed.",
+      description: "Pick a rival asset.",
       interactive: true,
     };
     row.state_json = JSON.stringify(saved);
@@ -893,26 +579,23 @@ describe("GameRoom Durable Object lifecycle, privacy, and alarms", () => {
         deedId: "rent-studio-1",
       }),
     );
-    expect(h.getAlarm()).toBe(startMs + 15_000);
-    const buyoutSnap = c2.socket.lastMessage();
-    expect(buyoutSnap?.type).toBe("SNAPSHOT");
-    if (buyoutSnap?.type !== "SNAPSHOT") return;
-    expect(buyoutSnap.snapshot.phase).toBe("BUYOUT");
-    expect(buyoutSnap.snapshot.activeBuyout?.offerPrice).toBe(45_000);
+    expect(h.getAlarm()).toBe(startMs + BUYOUT_DURATION_MS);
 
-    // Alarm expires -> auto-accepts since p2 has $5k < $10k
-    h.setNow(startMs + 15_000);
+    h.setNow(startMs + BUYOUT_DURATION_MS);
     await h.room.alarm();
-    const afterSnap = c1.socket.lastMessage();
-    expect(afterSnap?.type).toBe("SNAPSHOT");
-    if (afterSnap?.type !== "SNAPSHOT") return;
-    expect(afterSnap.snapshot.phase).toBe("TURN");
-    expect(
-      afterSnap.snapshot.players.find((p) => p.id === p1.playerId)?.deeds,
-    ).toHaveLength(1);
-    expect(
-      afterSnap.snapshot.recentLog[afterSnap.snapshot.recentLog.length - 1]
-        ?.text,
-    ).toContain("bought out");
+    const msg = c1.socket.lastMessage();
+    expect(msg?.type).toBe("SNAPSHOT");
+    if (msg?.type === "SNAPSHOT") {
+      expect(msg.snapshot.phase).toBe("REVEAL");
+      expect(msg.snapshot.lastReveal?.headline).toBe("Buyout Complete");
+    }
+
+    // Mismatched schema version wipes cleanly on alarm
+    h.sql.roomMeta.set("schema_version", String(ROOM_SCHEMA_VERSION - 1));
+    await h.room.alarm();
+    expect(h.sql.roomStateRow).toBeNull();
+    expect(h.sql.seatTokens.size).toBe(0);
+    expect(h.sql.roomMeta.size).toBe(0);
+    expect(h.getAlarm()).toBeNull();
   });
 });

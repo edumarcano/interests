@@ -29,13 +29,16 @@ export {
   nextRandomFloat,
   nextRandomInt,
   normalizeSeed,
+  rollDeedCondition,
   shuffleArray,
 } from "./rng";
 export type {
   AuctionState,
+  BuyoutState,
   EngineError,
   EngineResult,
   GameState,
   LoanRecord,
   PlayerState,
+  StoredRoundSlip,
 } from "./types";

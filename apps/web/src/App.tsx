@@ -9,6 +9,7 @@ import {
   type LoanPrincipal,
   NEIGHBORHOOD_LABELS,
   type Neighborhood,
+  RENOVATION_COST,
 } from "@interests/v2-rules";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SoundKit } from "./audio";
@@ -23,6 +24,12 @@ import {
   saveStoredSession,
 } from "./client";
 import { FocalCard, getBuyoutTargetChoices } from "./components/FocalCard";
+import {
+  FeedCategoryIcon,
+  RulesIcon,
+  SoundOffIcon,
+  SoundOnIcon,
+} from "./components/Icons";
 import { EntryView, LobbyRoomView } from "./components/LobbyScreen";
 import { SheetDrawer, type SheetId } from "./components/Sheets";
 import { formatEconomyLabel, formatMoney, formatSignedMoney } from "./format";
@@ -66,13 +73,19 @@ export function App() {
     cardId: string | null;
     dipShares: number;
     neighborhood: Neighborhood;
+    renovationDeedId: string | null;
     buyoutTarget: { targetPlayerId: string; deedId: string } | null;
   }>({
     cardId: null,
     dipShares: 1,
     neighborhood: "DOWNTOWN",
+    renovationDeedId: null,
     buyoutTarget: null,
   });
+  const [bidChoice, setBidChoice] = useState<{
+    deedId: string | null;
+    amount: number;
+  }>({ deedId: null, amount: 0 });
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const soundRef = useRef<SoundKit | null>(null);
@@ -109,8 +122,11 @@ export function App() {
     }
   }, []);
 
-  // Derive per-card interactive event selections so switching cards auto-resets without an effect
-  const focalCardId = snapshot?.focalCard?.instanceId ?? null;
+  // Derive per-card interactive event selections so switching cards auto-resets
+  const focalCardId =
+    snapshot?.publicEventCard?.instanceId ??
+    snapshot?.myPrivateDeed?.instanceId ??
+    null;
   const activeChoice =
     eventChoice.cardId === focalCardId
       ? eventChoice
@@ -118,23 +134,37 @@ export function App() {
           cardId: focalCardId,
           dipShares: 1,
           neighborhood: "DOWNTOWN" as Neighborhood,
+          renovationDeedId: null,
           buyoutTarget: null,
         };
   const selectedDipShares = activeChoice.dipShares;
   const selectedNeighborhood = activeChoice.neighborhood;
+  const selectedRenovationDeedId = activeChoice.renovationDeedId;
   const selectedBuyoutTarget = activeChoice.buyoutTarget;
+
   const setSelectedDipShares = (dipShares: number) =>
     setEventChoice({ ...activeChoice, cardId: focalCardId, dipShares });
   const setSelectedNeighborhood = (neighborhood: Neighborhood) =>
     setEventChoice({ ...activeChoice, cardId: focalCardId, neighborhood });
+  const setSelectedRenovationDeedId = (renovationDeedId: string | null) =>
+    setEventChoice({ ...activeChoice, cardId: focalCardId, renovationDeedId });
   const setSelectedBuyoutTarget = (
     buyoutTarget: { targetPlayerId: string; deedId: string } | null,
   ) => setEventChoice({ ...activeChoice, cardId: focalCardId, buyoutTarget });
 
-  // Tick live countdown every 200ms while an auction, buyout, or round slip is active
+  const auctionDeedId = snapshot?.activeAuction?.deed.instanceId ?? null;
+  const auctionMinBid = snapshot?.activeAuction?.minBid ?? 0;
+  const sealedBidAmount =
+    bidChoice.deedId === auctionDeedId && bidChoice.amount >= auctionMinBid
+      ? bidChoice.amount
+      : auctionMinBid;
+  const setSealedBidAmount = (amount: number) =>
+    setBidChoice({ deedId: auctionDeedId, amount });
+
+  // Tick live countdown every 200ms while an auction, buyout, or reveal timer is active
   const phase = snapshot?.phase;
   useEffect(() => {
-    if (phase !== "AUCTION" && phase !== "BUYOUT" && phase !== "ROUND_SLIP") {
+    if (phase !== "AUCTION" && phase !== "BUYOUT" && phase !== "REVEAL") {
       return;
     }
     setNowMs(Date.now() + clockOffsetRef.current);
@@ -161,6 +191,18 @@ export function App() {
         return;
       }
 
+      if (next.phase === "REVEAL" && prev.phase !== "REVEAL") {
+        if (
+          next.lastReveal?.kind === "AUCTION" ||
+          next.lastReveal?.kind === "BUYOUT"
+        ) {
+          sound.play("brassBell");
+        } else {
+          sound.play("cardSlide");
+        }
+        return;
+      }
+
       const prevLoanIds = new Set(
         prev.players.flatMap((p) => p.activeLoans.map((l) => l.id)),
       );
@@ -173,35 +215,34 @@ export function App() {
           sound.play("coinClink");
           return;
         }
-        const started = prev.phase !== "AUCTION";
-        const bidIncreased =
-          (next.activeAuction?.bidCount ?? 0) >
-          (prev.activeAuction?.bidCount ?? 0);
-        if (started || bidIncreased) {
+        if (prev.phase !== "AUCTION") {
           sound.play("brassBell");
           return;
         }
       }
 
       if (next.phase === "TURN") {
+        if (
+          prev.myInspectedCondition === null &&
+          next.myInspectedCondition !== null
+        ) {
+          sound.play("paperRustle");
+          return;
+        }
         const deedBought =
           next.players.reduce((s, p) => s + p.deeds.length, 0) >
           prev.players.reduce((s, p) => s + p.deeds.length, 0);
-        const totalCashIncreased =
-          next.players.reduce((s, p) => s + p.cash, 0) >
-          prev.players.reduce((s, p) => s + p.cash, 0);
-        if (
-          deedBought ||
-          loanFunded ||
-          (prev.phase === "TURN" && totalCashIncreased)
-        ) {
+        if (deedBought || loanFunded || next.myCash > prev.myCash) {
           sound.play("coinClink");
           return;
         }
         const enteredTurn = prev.phase !== "TURN";
         const newCard =
-          next.focalCard?.instanceId &&
-          next.focalCard.instanceId !== prev.focalCard?.instanceId;
+          (next.publicEventCard?.instanceId &&
+            next.publicEventCard.instanceId !==
+              prev.publicEventCard?.instanceId) ||
+          (next.myPrivateDeed?.instanceId &&
+            next.myPrivateDeed.instanceId !== prev.myPrivateDeed?.instanceId);
         if (enteredTurn || newCard) {
           sound.play("cardSlide");
         }
@@ -468,24 +509,33 @@ export function App() {
   );
   const auction = snapshot.activeAuction;
   const buyout = snapshot.activeBuyout;
-  const latestLog =
-    snapshot.recentLog[snapshot.recentLog.length - 1]?.text ??
-    "Match underway — tap for table log";
-  const myBuyingPower = me ? me.cash + me.indexShares * snapshot.indexPrice : 0;
-  const canBid =
+  const latestEntry = snapshot.recentLog[snapshot.recentLog.length - 1] ?? null;
+  const prevEntry =
+    snapshot.recentLog.length >= 2
+      ? (snapshot.recentLog[snapshot.recentLog.length - 2] ?? null)
+      : null;
+
+  const myMaxBid =
+    me !== null
+      ? Math.floor(
+          (snapshot.myCash + me.indexShares * snapshot.indexPrice) / 1_000,
+        ) * 1_000
+      : 0;
+  const canLockBid =
     snapshot.phase === "AUCTION" &&
     auction !== null &&
     me !== null &&
     auction.sellerPlayerId !== me.id &&
-    auction.highBidderId !== me.id &&
-    myBuyingPower >= auction.nextBid;
+    snapshot.myAuctionSubmission === null &&
+    myMaxBid >= auction.minBid &&
+    sealedBidAmount >= auction.minBid &&
+    sealedBidAmount <= myMaxBid;
 
   const selectedBuyoutChoice =
     snapshot.phase === "TURN" &&
-    snapshot.focalCard?.cardKind === "EVENT" &&
-    snapshot.focalCard.eventId === "evt-buyout-offer" &&
+    snapshot.publicEventCard?.eventId === "evt-buyout-offer" &&
     selectedBuyoutTarget !== null
-      ? (getBuyoutTargetChoices(snapshot, me?.cash ?? 0).find(
+      ? (getBuyoutTargetChoices(snapshot, snapshot.myCash).find(
           (c) =>
             c.playerId === selectedBuyoutTarget.targetPlayerId &&
             c.deedId === selectedBuyoutTarget.deedId &&
@@ -503,17 +553,21 @@ export function App() {
       <header className="whisper-strip">
         <div className="whisper-left">
           <span className="round-label mono">
-            R{snapshot.round}/{snapshot.maxRounds}
+            {snapshot.phase === "GOAL_SELECT"
+              ? "Setup"
+              : `R${snapshot.round}/${snapshot.maxRounds}`}
           </span>
-          <span className={`economy-pill ${economyClass}`}>
-            {formatEconomyLabel(snapshot.economy)}
-            {forecastClass && (
-              <span
-                className={`forecast-dot ${forecastClass}`}
-                title={`Next round: ${snapshot.nextEconomyForecast}`}
-              />
-            )}
-          </span>
+          {snapshot.phase !== "GOAL_SELECT" && (
+            <span className={`economy-pill ${economyClass}`}>
+              {formatEconomyLabel(snapshot.economy)}
+              {forecastClass && (
+                <span
+                  className={`forecast-dot ${forecastClass}`}
+                  title={`Next round: ${snapshot.nextEconomyForecast}`}
+                />
+              )}
+            </span>
+          )}
         </div>
 
         <div className="whisper-right">
@@ -542,26 +596,51 @@ export function App() {
           <button
             type="button"
             className="mute-btn"
+            aria-label="How to play"
+            onClick={() =>
+              setActiveSheet((prev) => (prev === "rules" ? null : "rules"))
+            }
+          >
+            <RulesIcon />
+          </button>
+          <button
+            type="button"
+            className="mute-btn"
             aria-label={muted ? "Unmute sound" : "Mute sound"}
             aria-pressed={muted}
             onClick={handleToggleMute}
           >
-            {muted ? "🔇" : "🔔"}
+            {muted ? <SoundOffIcon /> : <SoundOnIcon />}
           </button>
         </div>
       </header>
 
-      <button
-        type="button"
-        className="table-feed-ticker"
-        data-testid="table-feed-ticker"
-        onClick={() =>
-          setActiveSheet((prev) => (prev === "log" ? null : "log"))
-        }
-      >
-        <span className="table-feed-text">{latestLog}</span>
-        <span className="table-feed-chip">Log</span>
-      </button>
+      {snapshot.phase !== "GOAL_SELECT" && (
+        <button
+          key={`feed-${latestEntry?.id ?? 0}`}
+          type="button"
+          className={`table-feed-ticker ${latestEntry ? "feed-pulse" : ""}`}
+          data-testid="table-feed-ticker"
+          onClick={() =>
+            setActiveSheet((prev) => (prev === "log" ? null : "log"))
+          }
+        >
+          <span className="feed-line-primary">
+            <span className="feed-icon">
+              <FeedCategoryIcon
+                category={latestEntry?.category ?? "ROUND"}
+                size={13}
+              />
+            </span>
+            <span className="feed-text">
+              {latestEntry?.text ?? "Match underway — tap for table log"}
+            </span>
+          </span>
+          <span className="feed-line-secondary">
+            {prevEntry?.text ?? "Tap feed anytime for round-by-round history"}
+          </span>
+        </button>
+      )}
 
       {!connected && <div className="reconnect-banner">Reconnecting…</div>}
 
@@ -573,13 +652,18 @@ export function App() {
           onSelectDipShares={setSelectedDipShares}
           selectedNeighborhood={selectedNeighborhood}
           onSelectNeighborhood={setSelectedNeighborhood}
+          selectedRenovationDeedId={selectedRenovationDeedId}
+          onSelectRenovationDeedId={setSelectedRenovationDeedId}
           selectedBuyoutTarget={selectedBuyoutTarget}
           onSelectBuyoutTarget={setSelectedBuyoutTarget}
+          sealedBidAmount={sealedBidAmount}
+          onChangeSealedBid={setSealedBidAmount}
+          onSelectGoal={(goalId) => sendEvent({ type: "SELECT_GOAL", goalId })}
+          onInspectDeed={() => sendEvent({ type: "INSPECT_DEED" })}
           onFundLoan={(loanRequestId) =>
             sendEvent({ type: "FUND_LOAN", loanRequestId })
           }
           onOpenLoanSheet={() => setActiveSheet("hand")}
-          onPassTurn={() => sendEvent({ type: "PASS_TURN" })}
           onLeave={handleLeave}
         />
       </main>
@@ -589,7 +673,7 @@ export function App() {
           <div className="cash-display">
             <span className="cash-label">Cash</span>
             <span className="cash-amount" data-testid="my-cash">
-              {formatMoney(me?.cash ?? 0)}
+              {formatMoney(snapshot.myCash)}
             </span>
           </div>
           <div className="sheet-triggers">
@@ -614,45 +698,48 @@ export function App() {
           </div>
         </div>
 
-        {snapshot.phase === "TURN" &&
-          isMyTurn &&
-          snapshot.focalCard?.cardKind === "DEED" && (
-            <div className="tray-actions">
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={(me?.cash ?? 0) < snapshot.focalCard.cost}
-                onClick={() => sendEvent({ type: "BUY_DEED" })}
-              >
-                <span className="btn-main">
-                  Buy {formatMoney(snapshot.focalCard.cost)}
-                </span>
-                <span className="btn-sub">
-                  Earn{" "}
-                  {formatSignedMoney(
-                    snapshot.focalCard.payouts[snapshot.economy],
-                  )}
-                  /rd
-                </span>
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => sendEvent({ type: "SEND_TO_AUCTION" })}
-              >
-                <span className="btn-main">Auction 15s</span>
-                <span className="btn-sub">
-                  Rivals bid from{" "}
-                  {formatMoney(snapshot.focalCard.auctionStartPrice)}
-                </span>
-              </button>
-            </div>
-          )}
+        {snapshot.phase === "GOAL_SELECT" && (
+          <div className="waiting-strip">
+            {snapshot.mySecretGoal
+              ? "Waiting for other players to pick…"
+              : "Tap a Secret Goal card above"}
+          </div>
+        )}
+
+        {snapshot.phase === "TURN" && isMyTurn && snapshot.myPrivateDeed && (
+          <div className="tray-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={snapshot.myCash < snapshot.myPrivateDeed.cost}
+              onClick={() => sendEvent({ type: "BUY_DEED" })}
+            >
+              <span className="btn-main">
+                Buy {formatMoney(snapshot.myPrivateDeed.cost)}
+              </span>
+              <span className="btn-sub">
+                Earn{" "}
+                {formatSignedMoney(
+                  snapshot.myPrivateDeed.payouts[snapshot.economy],
+                )}
+                /rd
+              </span>
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => sendEvent({ type: "SEND_TO_AUCTION" })}
+            >
+              <span className="btn-main">Auction (20s)</span>
+              <span className="btn-sub">Earn 20% broker cut</span>
+            </button>
+          </div>
+        )}
 
         {snapshot.phase === "TURN" &&
           isMyTurn &&
-          snapshot.focalCard?.cardKind === "EVENT" &&
-          !snapshot.focalCard.interactive && (
+          snapshot.publicEventCard &&
+          !snapshot.publicEventCard.interactive && (
             <div className="tray-actions single">
               <button
                 type="button"
@@ -667,13 +754,12 @@ export function App() {
 
         {snapshot.phase === "TURN" &&
           isMyTurn &&
-          snapshot.focalCard?.cardKind === "EVENT" &&
-          snapshot.focalCard.eventId === "evt-flash-dip" && (
+          snapshot.publicEventCard?.eventId === "evt-flash-dip" && (
             <div className="tray-actions">
               <button
                 type="button"
                 className="btn-primary"
-                disabled={(me?.cash ?? 0) < selectedDipShares * FLASH_DIP_PRICE}
+                disabled={snapshot.myCash < selectedDipShares * FLASH_DIP_PRICE}
                 onClick={() =>
                   sendEvent({
                     type: "RESOLVE_FLASH_DIP",
@@ -695,15 +781,14 @@ export function App() {
                 }
               >
                 <span className="btn-main">Skip Dip</span>
-                <span className="btn-sub">Pass &amp; keep cash</span>
+                <span className="btn-sub">Keep your cash</span>
               </button>
             </div>
           )}
 
         {snapshot.phase === "TURN" &&
           isMyTurn &&
-          snapshot.focalCard?.cardKind === "EVENT" &&
-          snapshot.focalCard.eventId === "evt-district-grant" && (
+          snapshot.publicEventCard?.eventId === "evt-district-grant" && (
             <div className="tray-actions single">
               <button
                 type="button"
@@ -718,15 +803,82 @@ export function App() {
                 <span className="btn-main">
                   Grant {NEIGHBORHOOD_LABELS[selectedNeighborhood]}
                 </span>
-                <span className="btn-sub">+$5k per deed there</span>
+                <span className="btn-sub">+$4k per Asset there</span>
               </button>
             </div>
           )}
 
         {snapshot.phase === "TURN" &&
           isMyTurn &&
-          snapshot.focalCard?.cardKind === "EVENT" &&
-          snapshot.focalCard.eventId === "evt-buyout-offer" && (
+          snapshot.publicEventCard?.eventId === "evt-surprise-bill" && (
+            <div className="tray-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() =>
+                  sendEvent({ type: "RESOLVE_SURPRISE_BILL", decision: "PAY" })
+                }
+              >
+                <span className="btn-main">Pay $8k</span>
+                <span className="btn-sub">Cash or auto-sell</span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={
+                  (me?.deeds.filter(
+                    (d) => !me.frozenDeedIds.includes(d.instanceId),
+                  ).length ?? 0) === 0
+                }
+                onClick={() =>
+                  sendEvent({
+                    type: "RESOLVE_SURPRISE_BILL",
+                    decision: "FREEZE",
+                  })
+                }
+              >
+                <span className="btn-main">Freeze Best</span>
+                <span className="btn-sub">$0 payout this slip</span>
+              </button>
+            </div>
+          )}
+
+        {snapshot.phase === "TURN" &&
+          isMyTurn &&
+          snapshot.publicEventCard?.eventId === "evt-renovation" && (
+            <div className="tray-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={
+                  !selectedRenovationDeedId || snapshot.myCash < RENOVATION_COST
+                }
+                onClick={() =>
+                  sendEvent({
+                    type: "RESOLVE_RENOVATION",
+                    deedId: selectedRenovationDeedId,
+                  })
+                }
+              >
+                <span className="btn-main">Upgrade $10k</span>
+                <span className="btn-sub">Raise condition tier</span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  sendEvent({ type: "RESOLVE_RENOVATION", deedId: null })
+                }
+              >
+                <span className="btn-main">Skip (+$4k)</span>
+                <span className="btn-sub">Collect cash bonus</span>
+              </button>
+            </div>
+          )}
+
+        {snapshot.phase === "TURN" &&
+          isMyTurn &&
+          snapshot.publicEventCard?.eventId === "evt-buyout-offer" && (
             <div
               className={`tray-actions ${selectedBuyoutChoice ? "" : "single"}`}
             >
@@ -745,7 +897,7 @@ export function App() {
                   <span className="btn-main">
                     Offer {formatMoney(selectedBuyoutChoice.offerPrice)}
                   </span>
-                  <span className="btn-sub">15s rival buyout</span>
+                  <span className="btn-sub">20s rival buyout</span>
                 </button>
               )}
               <button
@@ -755,24 +907,27 @@ export function App() {
                 }
                 onClick={() => sendEvent({ type: "SKIP_BUYOUT" })}
               >
-                <span className="btn-main">Skip (+$10k)</span>
+                <span className="btn-main">Skip (+$8k)</span>
                 <span className="btn-sub">Take finder&apos;s fee</span>
               </button>
             </div>
           )}
 
-        {snapshot.phase === "TURN" && isMyTurn && !snapshot.focalCard && (
-          <div className="tray-actions single">
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => sendEvent({ type: "PASS_TURN" })}
-            >
-              <span className="btn-main">Pass Turn</span>
-              <span className="btn-sub">No cards left to flip</span>
-            </button>
-          </div>
-        )}
+        {snapshot.phase === "TURN" &&
+          isMyTurn &&
+          !snapshot.myPrivateDeed &&
+          !snapshot.publicEventCard && (
+            <div className="tray-actions single">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => sendEvent({ type: "PASS_TURN" })}
+              >
+                <span className="btn-main">Pass Turn</span>
+                <span className="btn-sub">No cards left to flip</span>
+              </button>
+            </div>
+          )}
 
         {snapshot.phase === "TURN" && !isMyTurn && (
           <div className="waiting-strip">
@@ -781,40 +936,49 @@ export function App() {
               {snapshot.players.find((p) => p.id === snapshot.activePlayerId)
                 ?.name ?? "player"}
             </strong>
-            's turn
+            &apos;s turn
           </div>
         )}
 
         {snapshot.phase === "AUCTION" &&
           auction &&
           (auction.sellerPlayerId === me?.id ? (
-            <div className="waiting-strip">You sent this deed to auction</div>
+            <div className="waiting-strip">
+              Waiting for rivals&apos; sealed bids…
+            </div>
+          ) : snapshot.myAuctionSubmission ? (
+            <div className="waiting-strip">
+              {snapshot.myAuctionSubmission.amount !== null
+                ? `Locked ${formatMoney(snapshot.myAuctionSubmission.amount)} — waiting for rivals…`
+                : "Passed — waiting for rivals…"}
+            </div>
           ) : (
             <div className="tray-actions">
               <button
                 type="button"
                 className="btn-primary"
-                disabled={!canBid}
-                onClick={() => sendEvent({ type: "PLACE_BID" })}
+                disabled={!canLockBid}
+                onClick={() =>
+                  sendEvent({
+                    type: "SUBMIT_SEALED_BID",
+                    amount: sealedBidAmount,
+                  })
+                }
               >
                 <span className="btn-main">
-                  {auction.highBidderId === me?.id
-                    ? "High Bidder"
-                    : `Bid ${formatMoney(auction.nextBid)}`}
+                  Lock {formatMoney(sealedBidAmount)}
                 </span>
-                <span className="btn-sub">
-                  {auction.highBidderId === me?.id
-                    ? "Hold until timer ends"
-                    : "Raise high bid +$5k"}
-                </span>
+                <span className="btn-sub">One sealed bid</span>
               </button>
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => setActiveSheet("hand")}
+                onClick={() =>
+                  sendEvent({ type: "SUBMIT_SEALED_BID", amount: null })
+                }
               >
-                <span className="btn-main">Hand</span>
-                <span className="btn-sub">Check cash &amp; loans</span>
+                <span className="btn-main">Pass</span>
+                <span className="btn-sub">Skip this auction</span>
               </button>
             </div>
           ))}
@@ -826,7 +990,7 @@ export function App() {
               <button
                 type="button"
                 className="btn-primary"
-                disabled={(me?.cash ?? 0) < buyout.defenseCost}
+                disabled={snapshot.myCash < buyout.defenseCost}
                 onClick={() =>
                   sendEvent({ type: "RESPOND_BUYOUT", decision: "DEFEND" })
                 }
@@ -834,7 +998,7 @@ export function App() {
                 <span className="btn-main">
                   Defend {formatMoney(buyout.defenseCost)}
                 </span>
-                <span className="btn-sub">Pay to keep deed</span>
+                <span className="btn-sub">Pay to keep Asset</span>
               </button>
               <button
                 type="button"
@@ -846,7 +1010,7 @@ export function App() {
                 <span className="btn-main">
                   Accept {formatMoney(buyout.offerPrice)}
                 </span>
-                <span className="btn-sub">Sell deed for cash</span>
+                <span className="btn-sub">Sell Asset for cash</span>
               </button>
             </div>
           ) : (
@@ -858,6 +1022,22 @@ export function App() {
               </strong>{" "}
               to respond…
             </div>
+          ))}
+
+        {snapshot.phase === "REVEAL" &&
+          (snapshot.activePlayerId === me?.id ? (
+            <div className="tray-actions single">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => sendEvent({ type: "DISMISS_REVEAL" })}
+              >
+                <span className="btn-main">Continue</span>
+                <span className="btn-sub">Next player&apos;s turn</span>
+              </button>
+            </div>
+          ) : (
+            <div className="waiting-strip">Revealing outcome…</div>
           ))}
 
         {snapshot.phase === "ROUND_SLIP" && (
@@ -892,6 +1072,7 @@ export function App() {
         }
         onSellDeed={(deedId) => sendEvent({ type: "SELL_DEED", deedId })}
         onRequestLoan={handleRequestLoan}
+        onHostForceAdvance={() => sendEvent({ type: "HOST_FORCE_ADVANCE" })}
       />
     </div>
   );

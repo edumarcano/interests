@@ -2,46 +2,53 @@ import type {
   ClientEvent,
   ErrorCode,
   ForcedDeedSaleEntry,
+  RevealEntry,
+  RevealSummary,
   RoundSlipPlayerEntry,
+  TableLogCategory,
 } from "@interests/v2-protocol";
 import {
-  AUCTION_ANTI_SNIPE_WINDOW_MS,
-  AUCTION_BID_INCREMENT,
   AUCTION_DURATION_MS,
   BUYOUT_DEFENSE_COST,
   BUYOUT_DURATION_MS,
   BUYOUT_FINDERS_FEE,
   BUYOUT_PREMIUM,
+  CREDIT_TIGHTENING_DEBT_FREE_BONUS,
+  CREDIT_TIGHTENING_FEE,
   createStarterTableDeck,
-  DEBT_FREE_BONUS,
+  DEED_CONDITION_MODIFIERS,
+  type DeedCondition,
   DISTRICT_GRANT_PER_DEED,
   ECONOMY_CONFIG,
   FLASH_DIP_MAX_SHARES,
   FLASH_DIP_PRICE,
-  getDeedPercentagePrice,
+  getBrokerCut,
+  getEffectiveDeedPayout,
   getLoanTotalDue,
   getMaxRoundsForPlayerCount,
   getNeighborhoodBonus,
+  getUpgradeCondition,
+  getVoluntaryDeedSalePrice,
+  INSPECT_COST,
   LOAN_DEFAULT_PENALTY,
   LOAN_TERM_ROUNDS,
-  MARKET_RALLY_PER_SHARE,
   MAX_ACTIVE_BORROWED_LOANS,
   MAX_PLAYERS,
   MIN_PLAYERS,
   NEIGHBORHOOD_LABELS,
-  ROOF_REPAIR_PER_RENTAL,
+  PROPERTY_TAX_PER_ASSET,
+  RENOVATION_COST,
+  RENOVATION_SKIP_BONUS,
+  REVEAL_DURATION_MS,
   ROUND_LIVING_COST,
   ROUND_SALARY,
-  ROUND_SLIP_DURATION_MS,
   SECRET_GOAL_IDS,
   STARTING_CASH,
   STREET_FAIR_PER_BUSINESS,
+  SURPRISE_BILL_COST,
   TABLE_LOG_MAX_ENTRIES,
-  TAX_REFUND_AMOUNT,
-  TURN_AFK_TIMEOUT_MS,
   toDeedInstance,
   toDeedTableCard,
-  VOLUNTARY_DEED_SALE_PCT,
 } from "@interests/v2-rules";
 import {
   getActiveBorrowedLoansCount,
@@ -51,7 +58,12 @@ import {
   getForcedDeedSalePrice,
   getPlayerAuctionBuyingPower,
 } from "./calculations";
-import { generateEconomySchedule, normalizeSeed, shuffleArray } from "./rng";
+import {
+  generateEconomySchedule,
+  normalizeSeed,
+  rollDeedCondition,
+  shuffleArray,
+} from "./rng";
 import type { EngineResult, GameState, PlayerState } from "./types";
 
 function reject(
@@ -75,17 +87,27 @@ function findPlayer(
 
 function fmtMoney(amount: number): string {
   const abs = Math.abs(amount);
-  const sign = amount < 0 ? "-" : "";
+  const sign = amount < 0 ? "−" : "";
   if (abs === 0) return "$0";
   if (abs % 1_000 === 0) return `${sign}$${abs / 1_000}k`;
   if (abs % 100 === 0) return `${sign}$${(abs / 1_000).toFixed(1)}k`;
   return `${sign}$${abs.toLocaleString("en-US")}`;
 }
 
-function pushLog(state: GameState, text: string): void {
+function fmtSigned(amount: number): string {
+  if (amount > 0) return `+${fmtMoney(amount)}`;
+  if (amount < 0) return fmtMoney(amount);
+  return "$0";
+}
+
+function pushLog(
+  state: GameState,
+  category: TableLogCategory,
+  text: string,
+): void {
   const id = state.nextEntityId;
   state.nextEntityId += 1;
-  state.recentLog.push({ id, round: state.round, text });
+  state.recentLog.push({ id, round: state.round, category, text });
   if (state.recentLog.length > TABLE_LOG_MAX_ENTRIES) {
     state.recentLog.splice(0, state.recentLog.length - TABLE_LOG_MAX_ENTRIES);
   }
@@ -97,9 +119,12 @@ function makePlayer(id: string, name: string): PlayerState {
     name: name.trim(),
     cash: STARTING_CASH,
     deeds: [],
+    frozenDeedIds: [],
     indexShares: 0,
+    offeredGoals: null,
     secretGoalId: null,
     loansCollectedCount: 0,
+    auctionsWonCount: 0,
     defaultPenalties: 0,
     connected: true,
     ready: false,
@@ -112,6 +137,12 @@ function nextId(state: GameState, prefix: string): string {
   return id;
 }
 
+function clearFocalCard(state: GameState): void {
+  state.focalCard = null;
+  state.focalDeedCondition = null;
+  state.focalDeedInspected = false;
+}
+
 function drawNextCard(state: GameState): void {
   if (state.drawPile.length === 0 && state.discardPile.length > 0) {
     const shuffled = shuffleArray(state.rngState, state.discardPile);
@@ -119,7 +150,51 @@ function drawNextCard(state: GameState): void {
     state.drawPile = shuffled.value;
     state.discardPile = [];
   }
-  state.focalCard = state.drawPile.pop() ?? null;
+  const drawn = state.drawPile.pop() ?? null;
+  state.focalCard = drawn;
+  state.focalDeedInspected = false;
+  if (drawn?.cardKind === "DEED") {
+    const condStep = rollDeedCondition(state.rngState);
+    state.rngState = condStep.state;
+    state.focalDeedCondition = condStep.value;
+  } else {
+    state.focalDeedCondition = null;
+  }
+}
+
+function beginRoundOne(state: GameState): void {
+  const scheduleStep = generateEconomySchedule(state.rngState, state.maxRounds);
+  state.rngState = scheduleStep.state;
+  state.economySchedule = scheduleStep.value;
+
+  const deckStep = shuffleArray(state.rngState, createStarterTableDeck());
+  state.rngState = deckStep.state;
+  state.drawPile = deckStep.value;
+  state.discardPile = [];
+
+  for (const player of state.players) {
+    player.offeredGoals = null;
+    player.ready = false;
+  }
+
+  state.round = 1;
+  state.turnIndex = 0;
+  state.activePlayerId = state.players[0]?.id ?? null;
+  state.phase = "TURN";
+  state.hasTradedIndexThisTurn = false;
+  state.openLoanRequest = null;
+  state.activeAuction = null;
+  state.activeBuyout = null;
+  state.lastReveal = null;
+  state.lastRoundSlip = null;
+  state.deedConditions = {};
+  clearFocalCard(state);
+  pushLog(
+    state,
+    "ROUND",
+    `Match started (${state.players.length} players, ${state.maxRounds} rounds)`,
+  );
+  drawNextCard(state);
 }
 
 function liquidateSharesForAmount(
@@ -141,39 +216,194 @@ function liquidateSharesForAmount(
   return { sharesSold, proceeds };
 }
 
+interface LiquidationReport {
+  sharesLiquidated: number;
+  shareLiquidationProceeds: number;
+  deedsForceSold: ForcedDeedSaleEntry[];
+}
+
+/**
+ * Raise cash for `player` up to `targetCash` by selling minimum Index Shares first,
+ * then force-selling lowest face-cost owned assets at 70%.
+ */
+function coverShortfall(
+  state: GameState,
+  player: PlayerState,
+  indexPrice: number,
+  targetCash: number,
+): LiquidationReport {
+  let sharesLiquidated = 0;
+  let shareLiquidationProceeds = 0;
+  const deedsForceSold: ForcedDeedSaleEntry[] = [];
+
+  if (player.cash < targetCash) {
+    const liquidated = liquidateSharesForAmount(
+      player,
+      targetCash - player.cash,
+      indexPrice,
+    );
+    sharesLiquidated = liquidated.sharesSold;
+    shareLiquidationProceeds = liquidated.proceeds;
+  }
+
+  while (player.cash < targetCash && player.deeds.length > 0) {
+    let pickIndex = 0;
+    for (let i = 1; i < player.deeds.length; i += 1) {
+      const candidate = player.deeds[i];
+      const current = player.deeds[pickIndex];
+      if (!candidate || !current) continue;
+      if (
+        candidate.cost < current.cost ||
+        (candidate.cost === current.cost &&
+          candidate.instanceId.localeCompare(current.instanceId) < 0)
+      ) {
+        pickIndex = i;
+      }
+    }
+    const [soldDeed] = player.deeds.splice(pickIndex, 1);
+    if (!soldDeed) break;
+    const proceeds = getForcedDeedSalePrice(soldDeed.cost);
+    player.cash += proceeds;
+    delete state.deedConditions[soldDeed.instanceId];
+    player.frozenDeedIds = player.frozenDeedIds.filter(
+      (id) => id !== soldDeed.instanceId,
+    );
+    state.discardPile.push(toDeedTableCard(soldDeed));
+    deedsForceSold.push({
+      instanceId: soldDeed.instanceId,
+      name: soldDeed.name,
+      proceeds,
+    });
+  }
+
+  return { sharesLiquidated, shareLiquidationProceeds, deedsForceSold };
+}
+
+function chargePlayerWithLiquidation(
+  state: GameState,
+  player: PlayerState,
+  amount: number,
+  indexPrice: number,
+): { paid: number; report: LiquidationReport } {
+  player.cash -= amount;
+  const report = coverShortfall(state, player, indexPrice, 0);
+  if (player.cash < 0) {
+    const unpaid = -player.cash;
+    player.cash = 0;
+    return { paid: Math.max(0, amount - unpaid), report };
+  }
+  return { paid: amount, report };
+}
+
+function enterReveal(
+  state: GameState,
+  kind: RevealSummary["kind"],
+  headline: string,
+  summary: string,
+  entries: RevealEntry[],
+  nowMs: number,
+): void {
+  state.phase = "REVEAL";
+  state.activeAuction = null;
+  state.activeBuyout = null;
+  state.openLoanRequest = null;
+  state.lastReveal = {
+    kind,
+    headline,
+    summary,
+    entries,
+    endsAtMs: nowMs + REVEAL_DURATION_MS,
+  };
+}
+
 function formatSummaryParts(parts: string[], fallback: string): string {
   return parts.length > 0 ? parts.join(", ") : fallback;
 }
 
-function applyStandardEventCard(state: GameState): void {
+function applyStandardEventCard(state: GameState): {
+  headline: string;
+  summary: string;
+  entries: RevealEntry[];
+} {
   const card = state.focalCard;
-  if (card?.cardKind !== "EVENT") return;
+  if (card?.cardKind !== "EVENT") {
+    return { headline: "Event", summary: "", entries: [] };
+  }
   const indexPrice = getCurrentIndexPrice(state);
 
   switch (card.eventId) {
-    case "evt-roof-repair": {
+    case "evt-tax-audit": {
       const parts: string[] = [];
+      const entries: RevealEntry[] = [];
       for (const player of state.players) {
-        const rentalCount = player.deeds.filter(
-          (d) => d.kind === "RENTAL",
-        ).length;
-        const bill = rentalCount * ROOF_REPAIR_PER_RENTAL;
+        const assetCount = player.deeds.length;
+        const bill = assetCount * PROPERTY_TAX_PER_ASSET;
         if (bill <= 0) continue;
-        if (player.cash < bill) {
-          liquidateSharesForAmount(player, bill - player.cash, indexPrice);
-        }
-        const paid = Math.min(player.cash, bill);
-        player.cash -= paid;
-        parts.push(`${player.name} −${fmtMoney(paid)}`);
+        const { paid, report } = chargePlayerWithLiquidation(
+          state,
+          player,
+          bill,
+          indexPrice,
+        );
+        const liqNote =
+          report.deedsForceSold.length > 0
+            ? " (forced sale)"
+            : report.sharesLiquidated > 0
+              ? ` (sold ${report.sharesLiquidated} sh)`
+              : "";
+        parts.push(`${player.name} ${fmtSigned(-paid)}${liqNote}`);
+        entries.push({
+          label: player.name,
+          value: `${fmtSigned(-paid)}${liqNote}`,
+          tone: "negative",
+        });
       }
-      pushLog(
-        state,
-        `Roof & Plumbing Bill: ${formatSummaryParts(parts, "no Rentals owned")}`,
-      );
-      break;
+      const summary = formatSummaryParts(parts, "No Assets owned");
+      pushLog(state, "EVENT", `Property Tax Bill: ${summary}`);
+      return { headline: card.headline, summary, entries };
+    }
+    case "evt-credit-squeeze": {
+      const parts: string[] = [];
+      const entries: RevealEntry[] = [];
+      for (const player of state.players) {
+        if (getActiveBorrowedLoansCount(state, player.id) > 0) {
+          const { paid, report } = chargePlayerWithLiquidation(
+            state,
+            player,
+            CREDIT_TIGHTENING_FEE,
+            indexPrice,
+          );
+          const liqNote =
+            report.deedsForceSold.length > 0
+              ? " (forced sale)"
+              : report.sharesLiquidated > 0
+                ? ` (sold ${report.sharesLiquidated} sh)`
+                : "";
+          parts.push(`${player.name} ${fmtSigned(-paid)}${liqNote}`);
+          entries.push({
+            label: player.name,
+            value: `${fmtSigned(-paid)}${liqNote}`,
+            tone: "negative",
+          });
+        } else {
+          player.cash += CREDIT_TIGHTENING_DEBT_FREE_BONUS;
+          parts.push(
+            `${player.name} ${fmtSigned(CREDIT_TIGHTENING_DEBT_FREE_BONUS)}`,
+          );
+          entries.push({
+            label: player.name,
+            value: fmtSigned(CREDIT_TIGHTENING_DEBT_FREE_BONUS),
+            tone: "positive",
+          });
+        }
+      }
+      const summary = formatSummaryParts(parts, "No players affected");
+      pushLog(state, "EVENT", `Credit Tightening: ${summary}`);
+      return { headline: card.headline, summary, entries };
     }
     case "evt-street-fair": {
       const parts: string[] = [];
+      const entries: RevealEntry[] = [];
       for (const player of state.players) {
         const bizCount = player.deeds.filter(
           (d) => d.kind === "BUSINESS",
@@ -181,111 +411,94 @@ function applyStandardEventCard(state: GameState): void {
         const payout = bizCount * STREET_FAIR_PER_BUSINESS;
         if (payout <= 0) continue;
         player.cash += payout;
-        parts.push(`${player.name} +${fmtMoney(payout)}`);
+        parts.push(`${player.name} ${fmtSigned(payout)}`);
+        entries.push({
+          label: player.name,
+          value: fmtSigned(payout),
+          tone: "positive",
+        });
       }
-      pushLog(
-        state,
-        `Street Festival: ${formatSummaryParts(parts, "no Businesses owned")}`,
-      );
-      break;
-    }
-    case "evt-tax-refund": {
-      const minCash = Math.min(...state.players.map((p) => p.cash));
-      const winners: string[] = [];
-      for (const player of state.players) {
-        if (player.cash === minCash) {
-          player.cash += TAX_REFUND_AMOUNT;
-          winners.push(player.name);
-        }
-      }
-      pushLog(
-        state,
-        `Small-Business Rebate: ${winners.join(", ")} +${fmtMoney(TAX_REFUND_AMOUNT)}`,
-      );
-      break;
-    }
-    case "evt-market-rally": {
-      const parts: string[] = [];
-      for (const player of state.players) {
-        const payout = player.indexShares * MARKET_RALLY_PER_SHARE;
-        if (payout <= 0) continue;
-        player.cash += payout;
-        parts.push(`${player.name} +${fmtMoney(payout)}`);
-      }
-      pushLog(
-        state,
-        `Index Dividend Surprise: ${formatSummaryParts(parts, "no shares held")}`,
-      );
-      break;
-    }
-    case "evt-debt-free": {
-      const winners: string[] = [];
-      for (const player of state.players) {
-        if (getActiveBorrowedLoansCount(state, player.id) === 0) {
-          player.cash += DEBT_FREE_BONUS;
-          winners.push(player.name);
-        }
-      }
-      pushLog(
-        state,
-        `Clean Balance Sheet: ${formatSummaryParts(
-          winners.map((n) => `${n} +${fmtMoney(DEBT_FREE_BONUS)}`),
-          "all players carry debt",
-        )}`,
-      );
-      break;
+      const summary = formatSummaryParts(parts, "No Businesses owned");
+      pushLog(state, "EVENT", `Street Festival: ${summary}`);
+      return { headline: card.headline, summary, entries };
     }
     default:
-      break;
+      return { headline: card.headline, summary: "", entries: [] };
   }
 }
 
-function enterRoundSlip(state: GameState, nowMs: number): void {
+function enterRoundSlip(state: GameState): void {
   const economy = getCurrentEconomy(state);
   const indexPrice = ECONOMY_CONFIG[economy].indexPrice;
   const indexDividend = ECONOMY_CONFIG[economy].indexDividend;
 
   const entriesById = new Map<string, RoundSlipPlayerEntry>();
 
-  // Step 1-3: Salary + Asset Payouts (incl. Neighborhood set bonus) - Living Expenses
+  // Step 1-3: Salary + Asset Payouts (incl. condition modifiers & Neighborhood bonus) - Living Expenses
   for (const player of state.players) {
     let rentalPayout = 0;
     let businessPayout = 0;
+    let conditionAdjustment = 0;
+    const frozenDeedNames: string[] = [];
+
     for (const deed of player.deeds) {
-      const payout = deed.payouts[economy];
-      if (deed.kind === "RENTAL") {
-        rentalPayout += payout;
-      } else {
-        businessPayout += payout;
+      if (player.frozenDeedIds.includes(deed.instanceId)) {
+        frozenDeedNames.push(deed.name);
+        continue;
       }
+      const basePayout = deed.payouts[economy];
+      const cond = state.deedConditions[deed.instanceId] ?? "STANDARD";
+      const condMod = DEED_CONDITION_MODIFIERS[cond];
+      if (deed.kind === "RENTAL") {
+        rentalPayout += basePayout;
+      } else {
+        businessPayout += basePayout;
+      }
+      conditionAdjustment += condMod;
     }
+    player.frozenDeedIds = [];
+
     const neighborhoodBonus = getNeighborhoodBonus(player.deeds);
     const divPayout = player.indexShares * indexDividend;
     const baseDelta =
       ROUND_SALARY +
       rentalPayout +
       businessPayout +
+      conditionAdjustment +
       neighborhoodBonus +
       divPayout -
       ROUND_LIVING_COST;
     player.cash += baseDelta;
     player.ready = false;
 
+    // Auto-liquidate Index Shares then 70% lowest-cost asset if Recession / Event losses pushed cash < $0
+    const lossReport = coverShortfall(state, player, indexPrice, 0);
+    if (player.cash < 0) {
+      player.cash = 0;
+    }
+    const deedProceeds = lossReport.deedsForceSold.reduce(
+      (sum, item) => sum + item.proceeds,
+      0,
+    );
+
     entriesById.set(player.id, {
       playerId: player.id,
       salary: ROUND_SALARY,
       rentalPayout,
       businessPayout,
+      conditionAdjustment,
       neighborhoodBonus,
       indexDividend: divPayout,
+      frozenDeedNames,
       livingCost: ROUND_LIVING_COST,
       loansPaid: 0,
       loansReceived: 0,
-      sharesLiquidated: 0,
-      shareLiquidationProceeds: 0,
-      deedsForceSold: [],
+      sharesLiquidated: lossReport.sharesLiquidated,
+      shareLiquidationProceeds: lossReport.shareLiquidationProceeds,
+      deedsForceSold: lossReport.deedsForceSold,
       defaultPenaltyApplied: 0,
-      netCashDelta: baseDelta,
+      netCashDelta:
+        baseDelta + lossReport.shareLiquidationProceeds + deedProceeds,
       endingCash: player.cash,
     });
   }
@@ -303,52 +516,18 @@ function enterRoundSlip(state: GameState, nowMs: number): void {
       continue;
     }
 
-    let sharesLiquidated = 0;
-    let shareLiquidationProceeds = 0;
-    const deedsForceSold: ForcedDeedSaleEntry[] = [];
-    let defaultPenaltyApplied = 0;
-
-    // 4a: Liquidate minimum Index Shares first
-    if (borrower.cash < loan.totalDue) {
-      const short = loan.totalDue - borrower.cash;
-      const liquidated = liquidateSharesForAmount(borrower, short, indexPrice);
-      sharesLiquidated = liquidated.sharesSold;
-      shareLiquidationProceeds = liquidated.proceeds;
-    }
-
-    // 4b: Force-sell deeds at 70% of face value (lowest cost first, tie-break instanceId)
-    while (borrower.cash < loan.totalDue && borrower.deeds.length > 0) {
-      let pickIndex = 0;
-      for (let i = 1; i < borrower.deeds.length; i += 1) {
-        const candidate = borrower.deeds[i];
-        const current = borrower.deeds[pickIndex];
-        if (!candidate || !current) continue;
-        if (
-          candidate.cost < current.cost ||
-          (candidate.cost === current.cost &&
-            candidate.instanceId.localeCompare(current.instanceId) < 0)
-        ) {
-          pickIndex = i;
-        }
-      }
-      const [soldDeed] = borrower.deeds.splice(pickIndex, 1);
-      if (!soldDeed) break;
-      const proceeds = getForcedDeedSalePrice(soldDeed.cost);
-      borrower.cash += proceeds;
-      state.discardPile.push(toDeedTableCard(soldDeed));
-      deedsForceSold.push({
-        instanceId: soldDeed.instanceId,
-        name: soldDeed.name,
-        proceeds,
-      });
-    }
-
-    // 4c: Transfer available cash up to totalDue
+    const loanReport = coverShortfall(
+      state,
+      borrower,
+      indexPrice,
+      loan.totalDue,
+    );
     const available = Math.max(0, borrower.cash);
     const recovered = Math.min(available, loan.totalDue);
     borrower.cash -= recovered;
     lender.cash += recovered;
 
+    let defaultPenaltyApplied = 0;
     if (recovered >= loan.totalDue) {
       loan.status = "REPAID";
       loan.repaidAmount = loan.totalDue;
@@ -360,19 +539,29 @@ function enterRoundSlip(state: GameState, nowMs: number): void {
       defaultPenaltyApplied = LOAN_DEFAULT_PENALTY;
     }
 
+    const loanDeedProceeds = loanReport.deedsForceSold.reduce(
+      (sum, item) => sum + item.proceeds,
+      0,
+    );
+
     entriesById.set(borrower.id, {
       ...borrowerEntry,
       loansPaid: borrowerEntry.loansPaid + recovered,
-      sharesLiquidated: borrowerEntry.sharesLiquidated + sharesLiquidated,
+      sharesLiquidated:
+        borrowerEntry.sharesLiquidated + loanReport.sharesLiquidated,
       shareLiquidationProceeds:
-        borrowerEntry.shareLiquidationProceeds + shareLiquidationProceeds,
-      deedsForceSold: [...borrowerEntry.deedsForceSold, ...deedsForceSold],
+        borrowerEntry.shareLiquidationProceeds +
+        loanReport.shareLiquidationProceeds,
+      deedsForceSold: [
+        ...borrowerEntry.deedsForceSold,
+        ...loanReport.deedsForceSold,
+      ],
       defaultPenaltyApplied:
         borrowerEntry.defaultPenaltyApplied + defaultPenaltyApplied,
       netCashDelta:
         borrowerEntry.netCashDelta +
-        shareLiquidationProceeds +
-        deedsForceSold.reduce((sum, item) => sum + item.proceeds, 0) -
+        loanReport.shareLiquidationProceeds +
+        loanDeedProceeds -
         recovered,
       endingCash: borrower.cash,
     });
@@ -402,23 +591,23 @@ function enterRoundSlip(state: GameState, nowMs: number): void {
     }),
   };
 
-  pushLog(state, `Round ${state.round} Payday settled`);
+  pushLog(state, "ROUND", `Round ${state.round} Payday settled`);
 
   state.phase = "ROUND_SLIP";
   state.activePlayerId = null;
-  state.focalCard = null;
+  clearFocalCard(state);
   state.activeAuction = null;
   state.activeBuyout = null;
+  state.lastReveal = null;
   state.openLoanRequest = null;
   state.hasTradedIndexThisTurn = false;
-  state.turnEndsAtMs = null;
-  state.roundSlipEndsAtMs = nowMs + ROUND_SLIP_DURATION_MS;
 }
 
-function advanceTurn(state: GameState, nowMs: number): void {
+function advanceTurn(state: GameState): void {
   state.openLoanRequest = null;
   state.activeAuction = null;
   state.activeBuyout = null;
+  state.lastReveal = null;
   state.hasTradedIndexThisTurn = false;
 
   if (state.turnIndex + 1 < state.players.length) {
@@ -427,15 +616,13 @@ function advanceTurn(state: GameState, nowMs: number): void {
     state.activePlayerId = nextPlayer ? nextPlayer.id : null;
     state.phase = "TURN";
     drawNextCard(state);
-    state.turnEndsAtMs = nowMs + TURN_AFK_TIMEOUT_MS;
-    state.roundSlipEndsAtMs = null;
     return;
   }
 
-  enterRoundSlip(state, nowMs);
+  enterRoundSlip(state);
 }
 
-function settleRoundSlipAdvance(state: GameState, nowMs: number): void {
+function settleRoundSlipAdvance(state: GameState): void {
   for (const player of state.players) {
     player.ready = false;
   }
@@ -443,14 +630,13 @@ function settleRoundSlipAdvance(state: GameState, nowMs: number): void {
   if (state.round >= state.maxRounds) {
     state.phase = "FINISHED";
     state.activePlayerId = null;
-    state.focalCard = null;
+    clearFocalCard(state);
     state.activeAuction = null;
     state.activeBuyout = null;
+    state.lastReveal = null;
     state.openLoanRequest = null;
-    state.turnEndsAtMs = null;
-    state.roundSlipEndsAtMs = null;
     state.hasTradedIndexThisTurn = false;
-    pushLog(state, "Final round complete — match finished");
+    pushLog(state, "ROUND", "Final round complete — match finished");
     return;
   }
 
@@ -458,14 +644,17 @@ function settleRoundSlipAdvance(state: GameState, nowMs: number): void {
   state.round += 1;
   const nextEconomy = getCurrentEconomy(state);
   if (nextEconomy !== prevEconomy) {
-    pushLog(state, `Economy shifted to ${ECONOMY_CONFIG[nextEconomy].label}`);
+    pushLog(
+      state,
+      "ROUND",
+      `Economy shifted to ${ECONOMY_CONFIG[nextEconomy].label}`,
+    );
   }
   state.turnIndex = 0;
   state.activePlayerId = state.players[0]?.id ?? null;
   state.phase = "TURN";
   state.hasTradedIndexThisTurn = false;
-  state.roundSlipEndsAtMs = null;
-  state.turnEndsAtMs = nowMs + TURN_AFK_TIMEOUT_MS;
+  state.lastReveal = null;
   drawNextCard(state);
 }
 
@@ -475,34 +664,87 @@ function finalizeAuction(state: GameState, nowMs: number): void {
     return;
   }
 
-  if (auction.highBidderId === null || auction.currentBid === null) {
-    state.discardPile.push(toDeedTableCard(auction.deed));
-    pushLog(state, `Nobody bid on ${auction.deed.name} — discarded`);
-  } else {
-    const winner = findPlayer(state, auction.highBidderId);
-    if (!winner) {
-      state.discardPile.push(toDeedTableCard(auction.deed));
-    } else {
-      const indexPrice = getCurrentIndexPrice(state);
-      if (winner.cash < auction.currentBid) {
-        liquidateSharesForAmount(
-          winner,
-          auction.currentBid - winner.cash,
-          indexPrice,
-        );
-      }
-      winner.cash -= auction.currentBid;
-      winner.deeds.push(auction.deed);
-      pushLog(
-        state,
-        `${winner.name} won ${auction.deed.name} at auction for ${fmtMoney(auction.currentBid)}`,
-      );
+  const sellerIndex = state.players.findIndex(
+    (p) => p.id === auction.sellerPlayerId,
+  );
+  const seller = sellerIndex >= 0 ? state.players[sellerIndex] : undefined;
+
+  // Resolve highest sealed bid; ties break by rival earliest in turn order after seller
+  let winner: PlayerState | null = null;
+  let winningBid: number | null = null;
+  const orderedRivals: PlayerState[] = [];
+  for (let offset = 1; offset < state.players.length; offset += 1) {
+    const idx = (Math.max(0, sellerIndex) + offset) % state.players.length;
+    const rival = state.players[idx];
+    if (!rival || rival.id === auction.sellerPlayerId) continue;
+    orderedRivals.push(rival);
+    const bid = Object.hasOwn(auction.submissions, rival.id)
+      ? auction.submissions[rival.id]
+      : null;
+    if (
+      bid !== null &&
+      bid !== undefined &&
+      (winningBid === null || bid > winningBid)
+    ) {
+      winner = rival;
+      winningBid = bid;
     }
   }
 
-  state.activeAuction = null;
-  state.focalCard = null;
-  advanceTurn(state, nowMs);
+  const revealEntries: RevealEntry[] = orderedRivals.map((rival) => {
+    const submitted = Object.hasOwn(auction.submissions, rival.id)
+      ? auction.submissions[rival.id]
+      : null;
+    if (submitted === null || submitted === undefined) {
+      return { label: rival.name, value: "Passed", tone: "neutral" };
+    }
+    const isWinner = winner?.id === rival.id;
+    return {
+      label: rival.name,
+      value: `${fmtMoney(submitted)}${isWinner ? " (Winner)" : ""}`,
+      tone: isWinner ? "positive" : "neutral",
+    };
+  });
+
+  if (winner === null || winningBid === null) {
+    state.discardPile.push(toDeedTableCard(auction.deed));
+    const summary = `No rival bid on ${auction.deed.name} — discarded.`;
+    pushLog(state, "AUCTION", `No bids on ${auction.deed.name} — discarded`);
+    clearFocalCard(state);
+    enterReveal(state, "AUCTION", "No Bids", summary, revealEntries, nowMs);
+    return;
+  }
+
+  const indexPrice = getCurrentIndexPrice(state);
+  if (winner.cash < winningBid) {
+    liquidateSharesForAmount(winner, winningBid - winner.cash, indexPrice);
+  }
+  const actualPaid = Math.min(winner.cash, winningBid);
+  winner.cash -= actualPaid;
+  winner.deeds.push(auction.deed);
+  winner.auctionsWonCount += 1;
+  if (state.focalDeedCondition) {
+    state.deedConditions[auction.deed.instanceId] = state.focalDeedCondition;
+  }
+
+  const brokerCut = getBrokerCut(actualPaid);
+  if (seller && brokerCut > 0) {
+    seller.cash += brokerCut;
+    revealEntries.push({
+      label: `${seller.name} (Broker Cut)`,
+      value: fmtSigned(brokerCut),
+      tone: "positive",
+    });
+  }
+
+  const brokerSummary =
+    seller && brokerCut > 0
+      ? ` · ${seller.name} earned ${fmtSigned(brokerCut)} Broker Cut`
+      : "";
+  const summary = `${winner.name} won ${auction.deed.name} for ${fmtMoney(actualPaid)}${brokerSummary}`;
+  pushLog(state, "AUCTION", summary);
+  clearFocalCard(state);
+  enterReveal(state, "AUCTION", "Auction Sold", summary, revealEntries, nowMs);
 }
 
 function finalizeBuyout(
@@ -516,12 +758,20 @@ function finalizeBuyout(
   const attacker = findPlayer(state, buyout.attackerId);
   const target = findPlayer(state, buyout.targetPlayerId);
 
+  let headline = "Hostile Buyout";
+  let summary = "";
+  const entries: RevealEntry[] = [];
+
   if (decision === "DEFEND" && target && target.cash >= buyout.defenseCost) {
     target.cash -= buyout.defenseCost;
-    pushLog(
-      state,
-      `${target.name} ${autoTimedOut ? "auto-defended" : "defended"} ${buyout.deed.name} (${fmtMoney(buyout.defenseCost)})`,
-    );
+    headline = "Buyout Defended";
+    summary = `${target.name} ${autoTimedOut ? "auto-defended" : "defended"} ${buyout.deed.name} (${fmtMoney(buyout.defenseCost)})`;
+    entries.push({
+      label: target.name,
+      value: `Kept · ${fmtSigned(-buyout.defenseCost)}`,
+      tone: "negative",
+    });
+    pushLog(state, "EVENT", summary);
   } else if (attacker && target) {
     const deedIdx = target.deeds.findIndex(
       (d) => d.instanceId === buyout.deed.instanceId,
@@ -532,20 +782,33 @@ function finalizeBuyout(
         attacker.cash -= buyout.offerPrice;
         target.cash += buyout.offerPrice;
         attacker.deeds.push(transferred);
-        pushLog(
-          state,
-          `${attacker.name} bought out ${target.name}'s ${transferred.name} for ${fmtMoney(buyout.offerPrice)}`,
+        target.frozenDeedIds = target.frozenDeedIds.filter(
+          (id) => id !== transferred.instanceId,
         );
+        headline = "Buyout Complete";
+        summary = `${attacker.name} bought out ${target.name}'s ${transferred.name} for ${fmtMoney(buyout.offerPrice)}`;
+        entries.push(
+          {
+            label: attacker.name,
+            value: fmtSigned(-buyout.offerPrice),
+            tone: "negative",
+          },
+          {
+            label: target.name,
+            value: fmtSigned(buyout.offerPrice),
+            tone: "positive",
+          },
+        );
+        pushLog(state, "EVENT", summary);
       }
     }
   }
 
   if (state.focalCard) {
     state.discardPile.push(state.focalCard);
-    state.focalCard = null;
   }
-  state.activeBuyout = null;
-  advanceTurn(state, nowMs);
+  clearFocalCard(state);
+  enterReveal(state, "BUYOUT", headline, summary, entries, nowMs);
 }
 
 export interface CreateLobbyOptions {
@@ -575,15 +838,17 @@ export function createLobbyState(options: CreateLobbyOptions): GameState {
     drawPile: [],
     discardPile: [],
     focalCard: null,
+    focalDeedCondition: null,
+    focalDeedInspected: false,
+    deedConditions: {},
     hasTradedIndexThisTurn: false,
     activeAuction: null,
     activeBuyout: null,
+    lastReveal: null,
     openLoanRequest: null,
     loans: [],
     lastRoundSlip: null,
     recentLog: [],
-    turnEndsAtMs: null,
-    roundSlipEndsAtMs: null,
     rngState: normalizeSeed(options.seed),
     nextEntityId: 1,
     revision: 0,
@@ -672,16 +937,18 @@ export function setPlayerConnected(
   return { ok: true, state: next };
 }
 
+/**
+ * Only rival/simultaneous actions and brief outcome reveals use timers.
+ * GOAL_SELECT, TURN, and ROUND_SLIP wait patiently for human players.
+ */
 export function getNextAlarmMs(state: GameState): number | null {
   switch (state.phase) {
     case "AUCTION":
       return state.activeAuction?.endsAtMs ?? null;
     case "BUYOUT":
       return state.activeBuyout?.endsAtMs ?? null;
-    case "ROUND_SLIP":
-      return state.roundSlipEndsAtMs;
-    case "TURN":
-      return state.turnEndsAtMs;
+    case "REVEAL":
+      return state.lastReveal?.endsAtMs ?? null;
     default:
       return null;
   }
@@ -719,46 +986,12 @@ export function resolveExpiredTimers(
   }
 
   if (
-    state.phase === "ROUND_SLIP" &&
-    state.roundSlipEndsAtMs !== null &&
-    nowMs >= state.roundSlipEndsAtMs
+    state.phase === "REVEAL" &&
+    state.lastReveal &&
+    nowMs >= state.lastReveal.endsAtMs
   ) {
     const next = cloneState(state);
-    settleRoundSlipAdvance(next, nowMs);
-    next.revision += 1;
-    return next;
-  }
-
-  if (
-    state.phase === "TURN" &&
-    state.turnEndsAtMs !== null &&
-    nowMs >= state.turnEndsAtMs
-  ) {
-    const next = cloneState(state);
-    const active = next.activePlayerId
-      ? findPlayer(next, next.activePlayerId)
-      : undefined;
-    const actorName = active?.name ?? "Player";
-    if (next.focalCard) {
-      if (next.focalCard.cardKind === "EVENT") {
-        if (!next.focalCard.interactive) {
-          applyStandardEventCard(next);
-        } else {
-          pushLog(
-            next,
-            `${actorName} timed out — skipped ${next.focalCard.headline}`,
-          );
-        }
-      } else {
-        pushLog(
-          next,
-          `${actorName} timed out — passed on ${next.focalCard.name}`,
-        );
-      }
-      next.discardPile.push(next.focalCard);
-      next.focalCard = null;
-    }
-    advanceTurn(next, nowMs);
+    advanceTurn(next);
     next.revision += 1;
     return next;
   }
@@ -802,44 +1035,92 @@ export function applyClientEvent(
 
       const next = cloneState(state);
       next.maxRounds = getMaxRoundsForPlayerCount(next.players.length);
+      next.phase = "GOAL_SELECT";
+      next.round = 0;
+      next.activePlayerId = null;
+      next.recentLog = [];
 
-      const scheduleStep = generateEconomySchedule(
-        next.rngState,
-        next.maxRounds,
-      );
-      next.rngState = scheduleStep.state;
-      next.economySchedule = scheduleStep.value;
-
-      const deckStep = shuffleArray(next.rngState, createStarterTableDeck());
-      next.rngState = deckStep.state;
-      next.drawPile = deckStep.value;
-      next.discardPile = [];
-
-      const goalsStep = shuffleArray(next.rngState, SECRET_GOAL_IDS);
-      next.rngState = goalsStep.state;
-      for (let i = 0; i < next.players.length; i += 1) {
-        const player = next.players[i] as PlayerState;
-        player.secretGoalId = goalsStep.value[i] ?? null;
+      for (const player of next.players) {
+        const shuffled = shuffleArray(next.rngState, SECRET_GOAL_IDS);
+        next.rngState = shuffled.state;
+        player.offeredGoals = shuffled.value.slice(0, 2);
+        player.secretGoalId = null;
         player.ready = false;
       }
 
-      next.round = 1;
-      next.turnIndex = 0;
-      next.activePlayerId = next.players[0]?.id ?? null;
-      next.phase = "TURN";
-      next.hasTradedIndexThisTurn = false;
-      next.openLoanRequest = null;
-      next.activeAuction = null;
-      next.activeBuyout = null;
-      next.lastRoundSlip = null;
-      next.recentLog = [];
-      next.roundSlipEndsAtMs = null;
-      next.turnEndsAtMs = nowMs + TURN_AFK_TIMEOUT_MS;
+      next.revision += 1;
+      return { ok: true, state: next };
+    }
+
+    case "SELECT_GOAL": {
+      if (state.phase !== "GOAL_SELECT") {
+        return reject(
+          state,
+          "INVALID_PHASE",
+          "Secret goals can only be selected before Round 1",
+        );
+      }
+      if (!actor.offeredGoals?.includes(event.goalId)) {
+        return reject(
+          state,
+          "INVALID_GOAL_CHOICE",
+          "Pick one of your two offered Secret Goals",
+        );
+      }
+      if (actor.secretGoalId !== null) {
+        return { ok: true, state };
+      }
+
+      const next = cloneState(state);
+      const nextActor = findPlayer(next, playerId) as PlayerState;
+      nextActor.secretGoalId = event.goalId;
+      nextActor.ready = true;
+      if (next.players.every((p) => p.secretGoalId !== null)) {
+        beginRoundOne(next);
+      }
+      next.revision += 1;
+      return { ok: true, state: next };
+    }
+
+    case "INSPECT_DEED": {
+      if (state.phase !== "TURN") {
+        return reject(
+          state,
+          "INVALID_PHASE",
+          "Can only inspect an Asset during a turn",
+        );
+      }
+      if (playerId !== state.activePlayerId) {
+        return reject(state, "NOT_ACTIVE_PLAYER", "It is not your turn");
+      }
+      if (state.focalCard?.cardKind !== "DEED") {
+        return reject(state, "NOT_DEED_CARD", "Current card is not an Asset");
+      }
+      if (state.focalDeedInspected) {
+        return reject(
+          state,
+          "ALREADY_INSPECTED",
+          "You already inspected this Asset",
+        );
+      }
+      if (actor.cash < INSPECT_COST) {
+        return reject(
+          state,
+          "INSUFFICIENT_FUNDS",
+          `Need ${fmtMoney(INSPECT_COST)} cash to inspect`,
+        );
+      }
+
+      const next = cloneState(state);
+      const nextActor = findPlayer(next, playerId) as PlayerState;
+      nextActor.cash -= INSPECT_COST;
+      next.focalDeedInspected = true;
+      // Never leak the revealed condition (Gem/Standard/Flawed) into the public log
       pushLog(
         next,
-        `Match started (${next.players.length} players, ${next.maxRounds} rounds)`,
+        "INSPECT",
+        `${nextActor.name} inspected an asset (${fmtMoney(INSPECT_COST)})`,
       );
-      drawNextCard(next);
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -849,27 +1130,27 @@ export function applyClientEvent(
         return reject(
           state,
           "INVALID_PHASE",
-          "Can only buy a deed during a turn",
+          "Can only buy an Asset during a turn",
         );
       }
       if (playerId !== state.activePlayerId) {
         return reject(state, "NOT_ACTIVE_PLAYER", "It is not your turn");
       }
       if (!state.focalCard) {
-        return reject(state, "NO_FOCAL_CARD", "No deed is available to buy");
+        return reject(state, "NO_FOCAL_CARD", "No Asset is available to buy");
       }
       if (state.focalCard.cardKind !== "DEED") {
         return reject(
           state,
           "NOT_DEED_CARD",
-          "Current card is an Event, not a Deed",
+          "Current card is an Event, not an Asset",
         );
       }
       if (actor.cash < state.focalCard.cost) {
         return reject(
           state,
           "INSUFFICIENT_FUNDS",
-          "Not enough cash to buy this deed",
+          "Not enough cash to buy this Asset",
         );
       }
 
@@ -882,12 +1163,16 @@ export function applyClientEvent(
       const deed = toDeedInstance(deedCard);
       nextActor.cash -= deed.cost;
       nextActor.deeds.push(deed);
+      if (next.focalDeedCondition) {
+        next.deedConditions[deed.instanceId] = next.focalDeedCondition;
+      }
       pushLog(
         next,
+        "ASSET",
         `${nextActor.name} bought ${deed.name} for ${fmtMoney(deed.cost)}`,
       );
-      next.focalCard = null;
-      advanceTurn(next, nowMs);
+      clearFocalCard(next);
+      advanceTurn(next);
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -897,7 +1182,7 @@ export function applyClientEvent(
         return reject(
           state,
           "INVALID_PHASE",
-          "Can only send a deed to auction during a turn",
+          "Can only send an Asset to auction during a turn",
         );
       }
       if (playerId !== state.activePlayerId) {
@@ -907,7 +1192,7 @@ export function applyClientEvent(
         return reject(
           state,
           "NO_FOCAL_CARD",
-          "No deed is available to auction",
+          "No Asset is available to auction",
         );
       }
       if (state.focalCard.cardKind !== "DEED") {
@@ -928,15 +1213,15 @@ export function applyClientEvent(
       next.activeAuction = {
         deed,
         sellerPlayerId: playerId,
-        startingBid: deed.auctionStartPrice,
-        currentBid: null,
-        highBidderId: null,
-        nextBid: deed.auctionStartPrice,
+        minBid: deed.auctionStartPrice,
         endsAtMs: nowMs + AUCTION_DURATION_MS,
-        bidCount: 0,
+        submissions: {},
       };
-      next.turnEndsAtMs = null;
-      pushLog(next, `${actor.name} sent ${deed.name} to auction`);
+      pushLog(
+        next,
+        "AUCTION",
+        `${actor.name} sent ${deed.name} to Sealed Auction`,
+      );
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -948,24 +1233,19 @@ export function applyClientEvent(
       if (playerId !== state.activePlayerId) {
         return reject(state, "NOT_ACTIVE_PLAYER", "It is not your turn");
       }
-      if (state.focalCard?.cardKind === "EVENT") {
+      if (state.focalCard !== null) {
         return reject(
           state,
-          "NOT_DEED_CARD",
-          "Resolve the Event card instead of passing",
+          "INVALID_PHASE",
+          state.focalCard.cardKind === "EVENT"
+            ? "Resolve the Event card instead of passing"
+            : "Buy or send this Asset to Sealed Auction (no free discard)",
         );
       }
 
       const next = cloneState(state);
-      const card = next.focalCard;
-      if (card && card.cardKind === "DEED") {
-        pushLog(next, `${actor.name} passed on ${card.name}`);
-        next.discardPile.push(card);
-        next.focalCard = null;
-      } else {
-        pushLog(next, `${actor.name} passed`);
-      }
-      advanceTurn(next, nowMs);
+      pushLog(next, "ROUND", `${actor.name} passed (deck empty)`);
+      advanceTurn(next);
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -993,12 +1273,19 @@ export function applyClientEvent(
       }
 
       const next = cloneState(state);
-      applyStandardEventCard(next);
+      const outcome = applyStandardEventCard(next);
       if (next.focalCard) {
         next.discardPile.push(next.focalCard);
-        next.focalCard = null;
       }
-      advanceTurn(next, nowMs);
+      clearFocalCard(next);
+      enterReveal(
+        next,
+        "EVENT",
+        outcome.headline,
+        outcome.summary,
+        outcome.entries,
+        nowMs,
+      );
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -1046,21 +1333,26 @@ export function applyClientEvent(
 
       const next = cloneState(state);
       const nextActor = findPlayer(next, playerId) as PlayerState;
+      let summary = "";
+      const entries: RevealEntry[] = [];
       if (event.shares > 0) {
         nextActor.cash -= totalCost;
         nextActor.indexShares += event.shares;
-        pushLog(
-          next,
-          `${nextActor.name} bought ${event.shares} Index sh at ${fmtMoney(FLASH_DIP_PRICE)} (Flash Dip)`,
-        );
+        summary = `${nextActor.name} bought ${event.shares} Index sh at ${fmtMoney(FLASH_DIP_PRICE)}`;
+        entries.push({
+          label: nextActor.name,
+          value: `+${event.shares} sh (${fmtSigned(-totalCost)})`,
+          tone: "positive",
+        });
       } else {
-        pushLog(next, `${nextActor.name} skipped Flash Market Dip`);
+        summary = `${nextActor.name} skipped Flash Market Dip`;
       }
+      pushLog(next, "EVENT", summary);
       if (next.focalCard) {
         next.discardPile.push(next.focalCard);
-        next.focalCard = null;
       }
-      advanceTurn(next, nowMs);
+      clearFocalCard(next);
+      enterReveal(next, "EVENT", "Flash Market Dip", summary, entries, nowMs);
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -1089,6 +1381,7 @@ export function applyClientEvent(
 
       const next = cloneState(state);
       const parts: string[] = [];
+      const entries: RevealEntry[] = [];
       for (const player of next.players) {
         const count = player.deeds.filter(
           (d) => d.neighborhood === event.neighborhood,
@@ -1096,17 +1389,196 @@ export function applyClientEvent(
         const payout = count * DISTRICT_GRANT_PER_DEED;
         if (payout <= 0) continue;
         player.cash += payout;
-        parts.push(`${player.name} +${fmtMoney(payout)}`);
+        parts.push(`${player.name} ${fmtSigned(payout)}`);
+        entries.push({
+          label: player.name,
+          value: fmtSigned(payout),
+          tone: "positive",
+        });
       }
-      pushLog(
-        next,
-        `Neighborhood Grant (${NEIGHBORHOOD_LABELS[event.neighborhood]}): ${formatSummaryParts(parts, "no deeds there")}`,
-      );
+      const label = NEIGHBORHOOD_LABELS[event.neighborhood];
+      const summary = `${label}: ${formatSummaryParts(parts, "no Assets there")}`;
+      pushLog(next, "EVENT", `Neighborhood Grant (${summary})`);
       if (next.focalCard) {
         next.discardPile.push(next.focalCard);
-        next.focalCard = null;
       }
-      advanceTurn(next, nowMs);
+      clearFocalCard(next);
+      enterReveal(next, "EVENT", `Grant · ${label}`, summary, entries, nowMs);
+      next.revision += 1;
+      return { ok: true, state: next };
+    }
+
+    case "RESOLVE_SURPRISE_BILL": {
+      if (state.phase !== "TURN") {
+        return reject(
+          state,
+          "INVALID_PHASE",
+          "Can only resolve Surprise Bill during a turn",
+        );
+      }
+      if (playerId !== state.activePlayerId) {
+        return reject(state, "NOT_ACTIVE_PLAYER", "It is not your turn");
+      }
+      if (
+        state.focalCard?.cardKind !== "EVENT" ||
+        state.focalCard.eventId !== "evt-surprise-bill"
+      ) {
+        return reject(state, "NOT_EVENT_CARD", "Surprise Bill is not active");
+      }
+
+      const next = cloneState(state);
+      const nextActor = findPlayer(next, playerId) as PlayerState;
+      const economy = getCurrentEconomy(next);
+      const indexPrice = getCurrentIndexPrice(next);
+      let summary = "";
+      const entries: RevealEntry[] = [];
+
+      if (event.decision === "FREEZE") {
+        const eligible = nextActor.deeds.filter(
+          (d) => !nextActor.frozenDeedIds.includes(d.instanceId),
+        );
+        if (eligible.length === 0) {
+          return reject(
+            state,
+            "INVALID_EVENT_CHOICE",
+            "No eligible Asset to freeze — must pay $8k",
+          );
+        }
+        eligible.sort((a, b) => {
+          const payA = getEffectiveDeedPayout(
+            a,
+            economy,
+            next.deedConditions[a.instanceId] ?? "STANDARD",
+          );
+          const payB = getEffectiveDeedPayout(
+            b,
+            economy,
+            next.deedConditions[b.instanceId] ?? "STANDARD",
+          );
+          if (payB !== payA) return payB - payA;
+          if (b.cost !== a.cost) return b.cost - a.cost;
+          return a.instanceId.localeCompare(b.instanceId);
+        });
+        const frozen = eligible[0];
+        if (!frozen) {
+          return reject(
+            state,
+            "INVALID_EVENT_CHOICE",
+            "No eligible Asset to freeze",
+          );
+        }
+        nextActor.frozenDeedIds.push(frozen.instanceId);
+        summary = `${nextActor.name} froze ${frozen.name} for this Round Slip`;
+        entries.push({
+          label: nextActor.name,
+          value: `Frozen: ${frozen.name}`,
+          tone: "negative",
+        });
+      } else {
+        const { paid, report } = chargePlayerWithLiquidation(
+          next,
+          nextActor,
+          SURPRISE_BILL_COST,
+          indexPrice,
+        );
+        const liqNote =
+          report.deedsForceSold.length > 0
+            ? " (forced sale)"
+            : report.sharesLiquidated > 0
+              ? ` (sold ${report.sharesLiquidated} sh)`
+              : "";
+        summary = `${nextActor.name} paid ${fmtMoney(paid)} Surprise Bill${liqNote}`;
+        entries.push({
+          label: nextActor.name,
+          value: `${fmtSigned(-paid)}${liqNote}`,
+          tone: "negative",
+        });
+      }
+
+      pushLog(next, "EVENT", summary);
+      if (next.focalCard) {
+        next.discardPile.push(next.focalCard);
+      }
+      clearFocalCard(next);
+      enterReveal(next, "EVENT", "Surprise Bill", summary, entries, nowMs);
+      next.revision += 1;
+      return { ok: true, state: next };
+    }
+
+    case "RESOLVE_RENOVATION": {
+      if (state.phase !== "TURN") {
+        return reject(
+          state,
+          "INVALID_PHASE",
+          "Can only resolve Renovation Offer during a turn",
+        );
+      }
+      if (playerId !== state.activePlayerId) {
+        return reject(state, "NOT_ACTIVE_PLAYER", "It is not your turn");
+      }
+      if (
+        state.focalCard?.cardKind !== "EVENT" ||
+        state.focalCard.eventId !== "evt-renovation"
+      ) {
+        return reject(
+          state,
+          "NOT_EVENT_CARD",
+          "Renovation Offer is not active",
+        );
+      }
+
+      const next = cloneState(state);
+      const nextActor = findPlayer(next, playerId) as PlayerState;
+      let summary = "";
+      const entries: RevealEntry[] = [];
+
+      if (event.deedId === null) {
+        nextActor.cash += RENOVATION_SKIP_BONUS;
+        summary = `${nextActor.name} skipped Renovation (+${fmtMoney(RENOVATION_SKIP_BONUS)})`;
+        entries.push({
+          label: nextActor.name,
+          value: fmtSigned(RENOVATION_SKIP_BONUS),
+          tone: "positive",
+        });
+      } else {
+        const deed = nextActor.deeds.find((d) => d.instanceId === event.deedId);
+        if (!deed) {
+          return reject(state, "DEED_NOT_OWNED", "You do not own that Asset");
+        }
+        const currentCond: DeedCondition =
+          next.deedConditions[deed.instanceId] ?? "STANDARD";
+        const upgraded = getUpgradeCondition(currentCond);
+        if (upgraded === null) {
+          return reject(
+            state,
+            "DEED_ALREADY_GEM",
+            "That Asset is already a Hidden Gem",
+          );
+        }
+        if (nextActor.cash < RENOVATION_COST) {
+          return reject(
+            state,
+            "INSUFFICIENT_FUNDS",
+            `Need ${fmtMoney(RENOVATION_COST)} cash to renovate`,
+          );
+        }
+        nextActor.cash -= RENOVATION_COST;
+        next.deedConditions[deed.instanceId] = upgraded;
+        // Keep exact condition tier private in public log and reveal
+        summary = `${nextActor.name} renovated ${deed.name} (${fmtMoney(RENOVATION_COST)})`;
+        entries.push({
+          label: nextActor.name,
+          value: `Upgraded ${deed.name} (${fmtSigned(-RENOVATION_COST)})`,
+          tone: "neutral",
+        });
+      }
+
+      pushLog(next, "EVENT", summary);
+      if (next.focalCard) {
+        next.discardPile.push(next.focalCard);
+      }
+      clearFocalCard(next);
+      enterReveal(next, "EVENT", "Renovation Offer", summary, entries, nowMs);
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -1132,7 +1604,7 @@ export function applyClientEvent(
         return reject(
           state,
           "INVALID_BUYOUT_TARGET",
-          "Cannot target your own deed",
+          "Cannot target your own Asset",
         );
       }
       const target = findPlayer(state, event.targetPlayerId);
@@ -1144,7 +1616,7 @@ export function applyClientEvent(
         return reject(
           state,
           "DEED_NOT_OWNED",
-          "Target player does not own that deed",
+          "Target player does not own that Asset",
         );
       }
       const offerPrice = deed.cost + BUYOUT_PREMIUM;
@@ -1167,9 +1639,9 @@ export function applyClientEvent(
         endsAtMs: nowMs + BUYOUT_DURATION_MS,
       };
       next.openLoanRequest = null;
-      next.turnEndsAtMs = null;
       pushLog(
         next,
+        "EVENT",
         `${actor.name} offered ${fmtMoney(offerPrice)} for ${target.name}'s ${deed.name}`,
       );
       next.revision += 1;
@@ -1197,15 +1669,26 @@ export function applyClientEvent(
       const next = cloneState(state);
       const nextActor = findPlayer(next, playerId) as PlayerState;
       nextActor.cash += BUYOUT_FINDERS_FEE;
-      pushLog(
-        next,
-        `${nextActor.name} skipped Hostile Buyout (+${fmtMoney(BUYOUT_FINDERS_FEE)})`,
-      );
+      const summary = `${nextActor.name} skipped Hostile Buyout (+${fmtMoney(BUYOUT_FINDERS_FEE)})`;
+      pushLog(next, "EVENT", summary);
       if (next.focalCard) {
         next.discardPile.push(next.focalCard);
-        next.focalCard = null;
       }
-      advanceTurn(next, nowMs);
+      clearFocalCard(next);
+      enterReveal(
+        next,
+        "EVENT",
+        "Hostile Buyout",
+        summary,
+        [
+          {
+            label: nextActor.name,
+            value: fmtSigned(BUYOUT_FINDERS_FEE),
+            tone: "positive",
+          },
+        ],
+        nowMs,
+      );
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -1235,7 +1718,7 @@ export function applyClientEvent(
         return reject(
           state,
           "INSUFFICIENT_FUNDS",
-          `Need ${fmtMoney(state.activeBuyout.defenseCost)} cash to defend this deed`,
+          `Need ${fmtMoney(state.activeBuyout.defenseCost)} cash to defend this Asset`,
         );
       }
 
@@ -1299,6 +1782,7 @@ export function applyClientEvent(
       next.hasTradedIndexThisTurn = true;
       pushLog(
         next,
+        "ASSET",
         `${nextActor.name} ${event.deltaShares > 0 ? "bought" : "sold"} ${Math.abs(event.deltaShares)} Index sh at ${fmtMoney(indexPrice)}`,
       );
       next.revision += 1;
@@ -1310,7 +1794,7 @@ export function applyClientEvent(
         return reject(
           state,
           "INVALID_PHASE",
-          "Can only sell a deed during your turn",
+          "Can only sell an Asset during your turn",
         );
       }
       if (playerId !== state.activePlayerId) {
@@ -1320,30 +1804,33 @@ export function applyClientEvent(
         (deed) => deed.instanceId === event.deedId,
       );
       if (deedIndex === -1) {
-        return reject(state, "DEED_NOT_OWNED", "You do not own that deed");
+        return reject(state, "DEED_NOT_OWNED", "You do not own that Asset");
       }
 
       const next = cloneState(state);
       const nextActor = findPlayer(next, playerId) as PlayerState;
       const [sold] = nextActor.deeds.splice(deedIndex, 1);
       if (!sold) {
-        return reject(state, "DEED_NOT_OWNED", "You do not own that deed");
+        return reject(state, "DEED_NOT_OWNED", "You do not own that Asset");
       }
-      const proceeds = getDeedPercentagePrice(
-        sold.cost,
-        VOLUNTARY_DEED_SALE_PCT,
-      );
+      const economy = getCurrentEconomy(next);
+      const proceeds = getVoluntaryDeedSalePrice(sold.cost, economy);
       nextActor.cash += proceeds;
+      delete next.deedConditions[sold.instanceId];
+      nextActor.frozenDeedIds = nextActor.frozenDeedIds.filter(
+        (id) => id !== sold.instanceId,
+      );
       next.discardPile.push(toDeedTableCard(sold));
       pushLog(
         next,
+        "ASSET",
         `${nextActor.name} sold ${sold.name} for ${fmtMoney(proceeds)}`,
       );
       next.revision += 1;
       return { ok: true, state: next };
     }
 
-    case "PLACE_BID": {
+    case "SUBMIT_SEALED_BID": {
       if (state.phase !== "AUCTION" || !state.activeAuction) {
         return reject(state, "INVALID_PHASE", "No auction is currently active");
       }
@@ -1354,41 +1841,79 @@ export function applyClientEvent(
         return reject(
           state,
           "SELLER_CANNOT_BID",
-          "You cannot bid on a deed you sent to auction",
+          "You cannot bid on an Asset you sent to auction",
         );
       }
-      if (playerId === state.activeAuction.highBidderId) {
+      if (Object.hasOwn(state.activeAuction.submissions, playerId)) {
         return reject(
           state,
-          "ALREADY_HIGH_BIDDER",
-          "You are already the highest bidder",
+          "ALREADY_SUBMITTED_BID",
+          "You already locked in your sealed bid",
         );
       }
-      const indexPrice = getCurrentIndexPrice(state);
-      const buyingPower = getPlayerAuctionBuyingPower(actor, indexPrice);
-      if (buyingPower < state.activeAuction.nextBid) {
-        return reject(
-          state,
-          "INSUFFICIENT_FUNDS",
-          "Not enough cash and Index shares to place this bid",
-        );
+
+      if (event.amount !== null) {
+        if (
+          !Number.isSafeInteger(event.amount) ||
+          event.amount % 1_000 !== 0 ||
+          event.amount < state.activeAuction.minBid
+        ) {
+          return reject(
+            state,
+            "INVALID_BID_AMOUNT",
+            `Bid must be a whole $1k amount of at least ${fmtMoney(state.activeAuction.minBid)}`,
+          );
+        }
+        const indexPrice = getCurrentIndexPrice(state);
+        const buyingPower = getPlayerAuctionBuyingPower(actor, indexPrice);
+        if (event.amount > buyingPower) {
+          return reject(
+            state,
+            "INSUFFICIENT_FUNDS",
+            "Bid exceeds your cash plus Index Shares",
+          );
+        }
       }
 
       const next = cloneState(state);
       const auction = next.activeAuction as NonNullable<
         GameState["activeAuction"]
       >;
-      auction.currentBid = auction.nextBid;
-      auction.highBidderId = playerId;
-      auction.nextBid = auction.currentBid + AUCTION_BID_INCREMENT;
-      auction.bidCount += 1;
-      if (auction.endsAtMs - nowMs < AUCTION_ANTI_SNIPE_WINDOW_MS) {
-        auction.endsAtMs = nowMs + AUCTION_ANTI_SNIPE_WINDOW_MS;
-      }
-      pushLog(
-        next,
-        `${actor.name} bid ${fmtMoney(auction.currentBid)} on ${auction.deed.name}`,
+      auction.submissions[playerId] = event.amount;
+      // Do not reveal bid amount or pass/bid distinction until REVEAL
+      pushLog(next, "AUCTION", `${actor.name} locked in a sealed bid`);
+
+      const eligibleRivals = next.players.filter(
+        (p) => p.id !== auction.sellerPlayerId,
       );
+      if (
+        eligibleRivals.every((r) => Object.hasOwn(auction.submissions, r.id))
+      ) {
+        finalizeAuction(next, nowMs);
+      }
+
+      next.revision += 1;
+      return { ok: true, state: next };
+    }
+
+    case "DISMISS_REVEAL": {
+      if (state.phase !== "REVEAL") {
+        return reject(state, "INVALID_PHASE", "No outcome reveal is active");
+      }
+      if (
+        state.activePlayerId !== null &&
+        playerId !== state.activePlayerId &&
+        nowMs < (state.lastReveal?.endsAtMs ?? 0)
+      ) {
+        return reject(
+          state,
+          "NOT_ACTIVE_PLAYER",
+          "Waiting for active player to continue",
+        );
+      }
+
+      const next = cloneState(state);
+      advanceTurn(next);
       next.revision += 1;
       return { ok: true, state: next };
     }
@@ -1438,6 +1963,7 @@ export function applyClientEvent(
       };
       pushLog(
         next,
+        "LOAN",
         `${actor.name} asked for a ${fmtMoney(event.principal)} loan`,
       );
       next.revision += 1;
@@ -1476,18 +2002,21 @@ export function applyClientEvent(
       }
       if (
         state.phase === "AUCTION" &&
-        state.activeAuction?.highBidderId === playerId &&
-        state.activeAuction.currentBid !== null
+        state.activeAuction &&
+        Object.hasOwn(state.activeAuction.submissions, playerId)
       ) {
-        const indexPrice = getCurrentIndexPrice(state);
-        const remainingBuyingPower =
-          actor.cash - request.principal + actor.indexShares * indexPrice;
-        if (remainingBuyingPower < state.activeAuction.currentBid) {
-          return reject(
-            state,
-            "INSUFFICIENT_FUNDS",
-            "Cannot lend funds committed to your active high bid",
-          );
+        const committedBid = state.activeAuction.submissions[playerId];
+        if (committedBid !== null && committedBid !== undefined) {
+          const indexPrice = getCurrentIndexPrice(state);
+          const remainingBuyingPower =
+            actor.cash - request.principal + actor.indexShares * indexPrice;
+          if (remainingBuyingPower < committedBid) {
+            return reject(
+              state,
+              "INSUFFICIENT_FUNDS",
+              "Cannot lend funds committed to your sealed bid",
+            );
+          }
         }
       }
 
@@ -1516,6 +2045,7 @@ export function applyClientEvent(
       });
       pushLog(
         next,
+        "LOAN",
         `${lender.name} funded ${borrower.name}'s ${fmtMoney(nextRequest.principal)} loan`,
       );
       next.openLoanRequest = null;
@@ -1539,10 +2069,85 @@ export function applyClientEvent(
       const nextActor = findPlayer(next, playerId) as PlayerState;
       nextActor.ready = true;
       if (next.players.every((player) => player.ready)) {
-        settleRoundSlipAdvance(next, nowMs);
+        settleRoundSlipAdvance(next);
       }
       next.revision += 1;
       return { ok: true, state: next };
+    }
+
+    case "HOST_FORCE_ADVANCE": {
+      if (playerId !== state.hostPlayerId) {
+        return reject(
+          state,
+          "NOT_HOST",
+          "Only the host can force-advance the table",
+        );
+      }
+      const next = cloneState(state);
+      switch (next.phase) {
+        case "GOAL_SELECT": {
+          for (const player of next.players) {
+            if (player.secretGoalId === null) {
+              player.secretGoalId =
+                player.offeredGoals?.[0] ?? SECRET_GOAL_IDS[0] ?? null;
+              player.ready = true;
+            }
+          }
+          beginRoundOne(next);
+          pushLog(next, "ROUND", "Host started Round 1");
+          next.revision += 1;
+          return { ok: true, state: next };
+        }
+        case "TURN": {
+          const active = next.activePlayerId
+            ? findPlayer(next, next.activePlayerId)
+            : undefined;
+          const actorName = active?.name ?? "Player";
+          if (next.focalCard) {
+            if (next.focalCard.cardKind === "EVENT") {
+              if (!next.focalCard.interactive) {
+                applyStandardEventCard(next);
+              } else {
+                pushLog(
+                  next,
+                  "ROUND",
+                  `Host skipped ${actorName}'s ${next.focalCard.headline}`,
+                );
+              }
+            } else {
+              pushLog(
+                next,
+                "ROUND",
+                `Host skipped ${actorName}'s turn (${next.focalCard.name} discarded)`,
+              );
+            }
+            next.discardPile.push(next.focalCard);
+            clearFocalCard(next);
+          } else {
+            pushLog(next, "ROUND", `Host skipped ${actorName}'s turn`);
+          }
+          advanceTurn(next);
+          next.revision += 1;
+          return { ok: true, state: next };
+        }
+        case "REVEAL": {
+          advanceTurn(next);
+          next.revision += 1;
+          return { ok: true, state: next };
+        }
+        case "ROUND_SLIP": {
+          pushLog(next, "ROUND", "Host advanced to the next round");
+          settleRoundSlipAdvance(next);
+          next.revision += 1;
+          return { ok: true, state: next };
+        }
+        default:
+          return reject(
+            state,
+            "INVALID_PHASE",
+            "Host force-advance is not available in this phase",
+          );
+      }
     }
   }
 }

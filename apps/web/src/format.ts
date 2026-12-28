@@ -1,3 +1,10 @@
+import type {
+  CashTier,
+  DeedCondition,
+  EconomyState,
+} from "@interests/v2-rules";
+import { CASH_TIER_LABELS, DEED_CONDITION_LABELS } from "@interests/v2-rules";
+
 export function formatMoney(amount: number): string {
   const abs = Math.abs(amount);
   const sign = amount < 0 ? "−" : "";
@@ -25,15 +32,21 @@ export function formatCountdownSeconds(
   return Math.max(0, Math.ceil((endsAtMs - nowMs) / 1_000));
 }
 
-export function formatEconomyLabel(
-  economy: "BOOM" | "STEADY" | "CRUNCH",
-): string {
+export function formatEconomyLabel(economy: EconomyState): string {
   switch (economy) {
     case "BOOM":
       return "Boom";
     case "STEADY":
       return "Steady";
-    case "CRUNCH":
-      return "Crunch";
+    case "RECESSION":
+      return "Recession";
   }
+}
+
+export function formatCashTier(tier: CashTier): string {
+  return CASH_TIER_LABELS[tier];
+}
+
+export function formatConditionLabel(condition: DeedCondition): string {
+  return DEED_CONDITION_LABELS[condition];
 }
