@@ -3,7 +3,7 @@ main = "src/index.ts"
 compatibility_date = "2025-05-01"
 
 [vars]
-ALLOWED_ORIGIN = "*"
+ALLOWED_ORIGIN = "https://interests-game.vercel.app"
 
 [[durable_objects.bindings]]
 name = "GAME_ROOM"

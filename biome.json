@@ -15,5 +15,46 @@
     "rules": {
       "preset": "recommended"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "packages/v2-rules/**",
+        "packages/v2-protocol/**",
+        "packages/v2-engine/**",
+        "apps/worker/**",
+        "apps/web/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@interests/rules": "Legacy v1 package — do not import into v2.",
+                  "@interests/engine": "Legacy v1 package — do not import into v2.",
+                  "@interests/shared": "Legacy v1 package — do not import into v2.",
+                  "@interests/simulation": "Legacy v1 package — do not import into v2.",
+                  "@interests/server": "Legacy v1 package — do not import into v2."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@interests/rules/*",
+                      "@interests/engine/*",
+                      "@interests/shared/*",
+                      "@interests/simulation/*",
+                      "@interests/server/*"
+                    ],
+                    "message": "Legacy v1 package subpath — do not import into v2."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
