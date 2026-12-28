@@ -207,4 +207,72 @@ describe("Felt & Banknote web components", () => {
     expect(onRequestLoan).toHaveBeenCalledWith(25_000);
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it("resets Index stepper when switching sheets and steps relative to clampedQty after maxQty shrinks", () => {
+    const { rerender } = render(
+      <SheetDrawer
+        sheet="hand"
+        snapshot={baseSnapshot}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+      />,
+    );
+
+    // Increase to 4 (maxQty = 5 with cash 50_000 and indexPrice 10_000)
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    expect(screen.getByTestId("index-qty").textContent).toBe("4");
+
+    // Shrink maxQty to 2 (cash 20_000, indexShares 1) -> clampedQty shows 2
+    const shrunkSnapshot: RoomSnapshot = {
+      ...baseSnapshot,
+      players: baseSnapshot.players.map((p) =>
+        p.id === "p1" ? { ...p, cash: 20_000, indexShares: 1 } : p,
+      ),
+    };
+    rerender(
+      <SheetDrawer
+        sheet="hand"
+        snapshot={shrunkSnapshot}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("index-qty").textContent).toBe("2");
+
+    // Stepping down decrements from clampedQty (2 -> 1), not stale tradeQty (4 -> 3)
+    fireEvent.click(screen.getByRole("button", { name: "Decrease shares" }));
+    expect(screen.getByTestId("index-qty").textContent).toBe("1");
+
+    // Step back up to 2, switch sheet away and back -> resets to 1 even after cash recovers
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    expect(screen.getByTestId("index-qty").textContent).toBe("2");
+
+    rerender(
+      <SheetDrawer
+        sheet="table"
+        snapshot={baseSnapshot}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+      />,
+    );
+    rerender(
+      <SheetDrawer
+        sheet="hand"
+        snapshot={baseSnapshot}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("index-qty").textContent).toBe("1");
+  });
 });

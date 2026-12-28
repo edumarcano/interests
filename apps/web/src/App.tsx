@@ -21,6 +21,8 @@ import { EntryView, LobbyRoomView } from "./components/LobbyScreen";
 import { SheetDrawer, type SheetId } from "./components/Sheets";
 import { formatEconomyLabel, formatMoney } from "./format";
 
+const ROOM_CODE_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+
 function getInitialRoomParam(): string {
   try {
     const raw = new URLSearchParams(window.location.search).get("room") ?? "";
@@ -38,7 +40,11 @@ export function App() {
   const [session, setSession] = useState<StoredSession | null>(() => {
     const inviteCode = getInitialRoomParam();
     const stored = loadStoredSession();
-    if (inviteCode.length === 4 && stored && stored.code !== inviteCode) {
+    if (
+      ROOM_CODE_PATTERN.test(inviteCode) &&
+      stored &&
+      stored.code !== inviteCode
+    ) {
       clearStoredSession();
       return null;
     }

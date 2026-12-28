@@ -369,7 +369,7 @@ describe("room codes & worker HTTP API", () => {
       ),
       env,
     );
-    expect(goodOriginWs.status).not.toBe(403);
+    expect(goodOriginWs.status).toBe(200);
 
     // Leaving the lobby frees the seat and invalidates token
     const leaveRes = await worker.fetch(

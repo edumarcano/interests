@@ -41,11 +41,11 @@
                 "patterns": [
                   {
                     "group": [
-                      "@interests/rules/*",
-                      "@interests/engine/*",
-                      "@interests/shared/*",
-                      "@interests/simulation/*",
-                      "@interests/server/*"
+                      "@interests/rules/**",
+                      "@interests/engine/**",
+                      "@interests/shared/**",
+                      "@interests/simulation/**",
+                      "@interests/server/**"
                     ],
                     "message": "Legacy v1 package subpath — do not import into v2."
                   }
