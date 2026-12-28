@@ -49,7 +49,7 @@ Strictly divided into **four quiet vertical bands**:
 3. **Center Stage (1 Focal Card):**
    - Renders **one** warm ivory card with a double-rule brass/ink border:
      - `Goal Select` (Pick 1 of 2 cards at setup)
-     - `Private Deed Card` (Title, Type + Neighborhood pill, Price, Boom/Steady/Crunch payouts, Neighborhood pair hint, and optional `$5k Inspect` stamp revealing Gem / Standard / Lemon)
+     - `Private Deed Card` (Title, Type + Neighborhood pill, Price, Boom/Steady/Crunch payouts, Neighborhood pair hint, and optional `$5k Inspect` stamp revealing Gem / Standard / Flawed)
      - `Rival Turn Card` (quiet status card while a rival inspects their private deed, e.g., *"Alex is reviewing a Downtown Business…"*)
      - `Sealed-Bid Auction` (20s countdown, min bid, quick bid stepper + Lock Bid / Pass, lock-status pips for each rival)
      - `Event Card` / `Hostile Buyout` (Headline, category pill, crisp 1-sentence plain-English effect)

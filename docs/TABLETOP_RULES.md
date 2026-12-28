@@ -17,7 +17,7 @@
 
 1. Before Round 1, privately **pick 1 of 2 Secret Goals** worth **+$40k** at game end.
 2. On your turn, you privately flip **one Table Card**—either a **Deed** (Rental or Business) or a public **Event Card** that hits the table.
-3. Every Deed has a hidden condition (**Gem**, **Standard**, or **Lemon**). Pay **$5k to Inspect** it privately, then either **Buy it** or **Send it to a 20-second Sealed-Bid Auction** (and pocket a **20% Broker's Cut** if a rival buys it!).
+3. Every Deed has a hidden condition (**Gem**, **Standard**, or **Flawed**). Pay **$5k to Inspect** it privately, then either **Buy it** or **Send it to a 20-second Sealed-Bid Auction** (and pocket a **20% Broker's Cut** if a rival buys it!).
 4. Watch the **Economy**: Rentals stay positive in a **Crunch**, while **Businesses lose −$4k/round**—so over-leveraged players will desperately need **Index liquidity** or **1-tap Player Loans**.
 5. After the last round, **highest Net Worth wins**.
 
@@ -49,11 +49,11 @@ Every Deed card has a hidden condition rolled deterministically when drawn:
 | :--- | :--- | :--- |
 | **Hidden Gem** | 25% | **+$3k / round** |
 | **Standard** | 50% | **$0** |
-| **Lemon** | 25% | **−$3k / round** |
+| **Flawed** | 25% | **−$3k / round** |
 
 - When a Deed flips on your turn, **only you** see the card at first (rivals see *"Alex is reviewing a Downtown Business…"*).
 - Tap **Inspect ($5k)** to reveal the deed's true condition **privately to you** before choosing to Buy or Send to Sealed Auction.
-- Once purchased, the new owner sees the deed's condition in their `Hand` sheet (it remains hidden from rivals, creating bluffing around whether an auctioned deed was a Lemon or a cash-squeeze dump).
+- Once purchased, the new owner sees the deed's condition in their `Hand` sheet (it remains hidden from rivals, creating bluffing around whether an auctioned deed was Flawed or a cash-squeeze dump).
 
 ### The 3 Neighborhoods (Set-Bonus Tension)
 
@@ -75,7 +75,7 @@ Regular turns have **no countdown timer** so players can think, inspect, and tal
 On your turn, you flip **one card** from the mixed Table Deck:
 
 - **If it's a Deed Card (Private to You First):**
-  - Optional: Trade **Index Fund** shares, sell an owned deed back to the bank (**100% Boom / 80% Steady / 70% Crunch** of face value), request a **1-Tap Loan**, or tap **Inspect ($5k)** to check for Gem/Lemon.
+  - Optional: Trade **Index Fund** shares, sell an owned deed back to the bank (**100% Boom / 80% Steady / 70% Crunch** of face value), request a **1-Tap Loan**, or tap **Inspect ($5k)** to check for Gem/Flawed.
   - Then choose **1 of 2 mandatory exits (no free discard):**
     1. **Buy at Face Price** — Pay cash and claim the deed immediately.
     2. **Send to Sealed Auction (20s)** — Reveal the deed to the table and start a **20-second Sealed-Bid Auction** for all other players (minimum bid **50% of face price**, or **Pass**). Resolves immediately once all rivals lock in. If a rival wins, **you collect a 20% Broker's Cut** (rounded to nearest $1k) from the bank! If all rivals pass, the deed discards and your turn ends.
@@ -88,7 +88,7 @@ On your turn, you flip **one card** from the mixed Table Deck:
 Once every player has taken a turn, all phones flip to the **Round Slip** simultaneously:
 
 - **+ $10k** Salary
-- **+ Asset Payouts** (Rentals, Businesses, Gem/Lemon modifiers, Neighborhood Bonuses, Index dividends adjusted for Economy)
+- **+ Asset Payouts** (Rentals, Businesses, Gem/Flawed modifiers, Neighborhood Bonuses, Index dividends adjusted for Economy)
 - **− $10k** Living Expenses
 - **± Loan Repayments** (auto-settled by the server)
 
