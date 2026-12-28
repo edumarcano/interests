@@ -2,7 +2,9 @@ import {
   AUCTION_DURATION_MS,
   createStarterDeck,
   getBrokerCut,
+  getSharesToCoverShortfall,
   LOAN_DEFAULT_PENALTY,
+  pickFreezeDeed,
   REVEAL_DURATION_MS,
   STARTING_CASH,
   toDeedTableCard,
@@ -595,5 +597,51 @@ describe("1-tap loans, round slip, and forced liquidation", () => {
     expect(r3.state.phase).toBe("TURN");
     expect(r3.state.round).toBe(2);
     expect(r3.state.players.every((p) => !p.ready)).toBe(true);
+  });
+});
+
+describe("shared rule helpers", () => {
+  it("pickFreezeDeed skips frozen deeds and uses effective payout then cost tie-breakers", () => {
+    const deck = createStarterDeck(1);
+    const studio = requireValue(
+      deck.find((d) => d.templateId === "rent-studio"),
+      "studio",
+    );
+    const duplex = requireValue(
+      deck.find((d) => d.templateId === "rent-duplex"),
+      "duplex",
+    );
+    const cottage = requireValue(
+      deck.find((d) => d.templateId === "rent-cottage"),
+      "cottage",
+    );
+
+    // studio (+4k +3k GEM = +7k) beats duplex (+4k)
+    expect(
+      pickFreezeDeed([duplex, studio], [], "STEADY", {
+        [studio.instanceId]: "GEM",
+      })?.instanceId,
+    ).toBe(studio.instanceId);
+
+    // Skipping frozen studio picks lexicographically first on payout+cost tie
+    expect(
+      pickFreezeDeed(
+        [cottage, duplex, studio],
+        [studio.instanceId],
+        "STEADY",
+        {},
+      )?.instanceId,
+    ).toBe(cottage.instanceId);
+
+    expect(
+      pickFreezeDeed([studio], [studio.instanceId], "STEADY", {}),
+    ).toBeNull();
+  });
+
+  it("getSharesToCoverShortfall clamps to owned shares and ignores non-positive inputs", () => {
+    expect(getSharesToCoverShortfall(0, 5, 10_000)).toBe(0);
+    expect(getSharesToCoverShortfall(15_000, 0, 10_000)).toBe(0);
+    expect(getSharesToCoverShortfall(15_000, 5, 10_000)).toBe(2);
+    expect(getSharesToCoverShortfall(90_000, 4, 10_000)).toBe(4);
   });
 });

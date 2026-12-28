@@ -5,11 +5,15 @@ import {
   type ServerMessage,
 } from "@interests/v2-protocol";
 import {
+  BUYOUT_FINDERS_FEE,
+  DEED_CONDITION_MODIFIERS,
   FLASH_DIP_PRICE,
+  getBrokerCut,
   type LoanPrincipal,
   NEIGHBORHOOD_LABELS,
   type Neighborhood,
   RENOVATION_COST,
+  RENOVATION_SKIP_BONUS,
 } from "@interests/v2-rules";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SoundKit } from "./audio";
@@ -25,14 +29,38 @@ import {
 } from "./client";
 import { FocalCard, getBuyoutTargetChoices } from "./components/FocalCard";
 import {
+  ChevronRightIcon,
   FeedCategoryIcon,
+  GoalIcon,
+  HandIcon,
   RulesIcon,
   SoundOffIcon,
   SoundOnIcon,
+  TableIcon,
+  TimerIcon,
 } from "./components/Icons";
 import { EntryView, LobbyRoomView } from "./components/LobbyScreen";
-import { SheetDrawer, type SheetId } from "./components/Sheets";
-import { formatEconomyLabel, formatMoney, formatSignedMoney } from "./format";
+import {
+  type HandTab,
+  renderStyledLogText,
+  SheetDrawer,
+  type SheetId,
+} from "./components/Sheets";
+import {
+  formatCountdownSeconds,
+  formatEconomyLabel,
+  formatEconomyShort,
+  formatMoney,
+  formatSignedMoney,
+} from "./format";
+import {
+  getAuctionBidImpact,
+  getEffectiveAssetPayout,
+  getEventPersonalPreview,
+  getFreezeChoicePreview,
+  getGoalProgress,
+  getTierShiftHint,
+} from "./previews";
 
 const ROOM_CODE_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
@@ -67,8 +95,14 @@ export function App() {
   const [connected, setConnected] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    tone: "error" | "info";
+  } | null>(null);
   const [activeSheet, setActiveSheet] = useState<SheetId>(null);
+  const [handTab, setHandTab] = useState<HandTab>("assets");
+  const [tradeQty, setTradeQty] = useState(1);
+  const [feedPulsing, setFeedPulsing] = useState(false);
   const [eventChoice, setEventChoice] = useState<{
     cardId: string | null;
     dipShares: number;
@@ -99,15 +133,20 @@ export function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const prevSnapRef = useRef<RoomSnapshot | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const feedPulseTimerRef = useRef<number | null>(null);
+  const lastSeenLogIdRef = useRef<number | null>(null);
   const clockOffsetRef = useRef<number>(0);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2_600);
-  }, []);
+  const showToast = useCallback(
+    (message: string, tone: "error" | "info" = "error") => {
+      setToast({ message, tone });
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => setToast(null), 2_600);
+    },
+    [],
+  );
 
   const unlockAudio = useCallback(() => {
     soundRef.current?.unlock();
@@ -293,6 +332,26 @@ export function App() {
         if (msg.type === "SNAPSHOT") {
           if (msg.snapshot.protocolVersion === PROTOCOL_VERSION) {
             playTransitionCues(prevSnapRef.current, msg.snapshot);
+            const newestId =
+              msg.snapshot.recentLog[msg.snapshot.recentLog.length - 1]?.id ??
+              null;
+            if (
+              lastSeenLogIdRef.current !== null &&
+              newestId !== null &&
+              newestId > lastSeenLogIdRef.current
+            ) {
+              setFeedPulsing(true);
+              if (feedPulseTimerRef.current !== null) {
+                window.clearTimeout(feedPulseTimerRef.current);
+              }
+              feedPulseTimerRef.current = window.setTimeout(
+                () => setFeedPulsing(false),
+                1_500,
+              );
+            }
+            if (newestId !== null) {
+              lastSeenLogIdRef.current = newestId;
+            }
           }
           prevSnapRef.current = msg.snapshot;
           setSnapshot(msg.snapshot);
@@ -400,10 +459,23 @@ export function App() {
     }
     clearStoredSession();
     prevSnapRef.current = null;
+    lastSeenLogIdRef.current = null;
     setActiveSheet(null);
+    setHandTab("assets");
+    setTradeQty(1);
     setSnapshot(null);
     setSession(null);
   };
+
+  const toggleSheet = useCallback((target: Exclude<SheetId, null>) => {
+    setActiveSheet((prev) => {
+      const next = prev === target ? null : target;
+      if (next !== "hand") {
+        setTradeQty(1);
+      }
+      return next;
+    });
+  }, []);
 
   const handleRequestLoan = (principal: LoanPrincipal) => {
     sendEvent({ type: "REQUEST_LOAN", principal });
@@ -487,7 +559,9 @@ export function App() {
   if (snapshot.phase === "LOBBY") {
     return (
       <div className="app-shell">
-        {toast && <div className="toast-banner">{toast}</div>}
+        {toast && (
+          <div className={`toast-banner ${toast.tone}`}>{toast.message}</div>
+        )}
         <LobbyRoomView
           snapshot={snapshot}
           isConnected={connected}
@@ -545,11 +619,108 @@ export function App() {
 
   const economyClass = snapshot.economy.toLowerCase();
   const forecastClass = snapshot.nextEconomyForecast?.toLowerCase();
+  const showFeed =
+    snapshot.phase !== "GOAL_SELECT" &&
+    snapshot.phase !== "ROUND_SLIP" &&
+    snapshot.phase !== "FINISHED";
+
+  const activeTimerMs =
+    snapshot.phase === "AUCTION" && auction
+      ? auction.endsAtMs
+      : snapshot.phase === "BUYOUT" && buyout
+        ? buyout.endsAtMs
+        : null;
+  const activeTimerSecs =
+    activeTimerMs !== null
+      ? formatCountdownSeconds(activeTimerMs, nowMs)
+      : null;
+
+  // Contextual "After:" preview beneath Cash for variable steppers & active selections
+  let cashPreview: { text: string; tone: "neutral" | "warn" | "neg" } | null =
+    null;
+  if (
+    activeSheet === "hand" &&
+    handTab === "assets" &&
+    me &&
+    isMyTurn &&
+    !snapshot.hasTradedIndexThisTurn
+  ) {
+    const maxBuy = Math.floor(snapshot.myCash / snapshot.indexPrice);
+    const maxQty = Math.max(1, maxBuy, me.indexShares);
+    const clampedQty = Math.min(Math.max(1, tradeQty), maxQty);
+    if (clampedQty > 1) {
+      const cost = clampedQty * snapshot.indexPrice;
+      if (snapshot.myCash >= cost) {
+        cashPreview = {
+          text: `Buy ${clampedQty} → ${formatMoney(snapshot.myCash - cost)}`,
+          tone: "neutral",
+        };
+      }
+    }
+  } else if (
+    snapshot.phase === "AUCTION" &&
+    auction &&
+    me &&
+    auction.sellerPlayerId !== me.id &&
+    snapshot.myAuctionSubmission === null &&
+    myMaxBid >= auction.minBid
+  ) {
+    const impact = getAuctionBidImpact(snapshot, sealedBidAmount);
+    cashPreview = {
+      text:
+        impact.sharesSold > 0
+          ? `After: ${formatMoney(impact.cashAfter)} (−${impact.sharesSold} sh)`
+          : `After: ${formatMoney(impact.cashAfter)}${impact.tierShift ? ` (${impact.tierShift})` : ""}`,
+      tone: impact.sharesSold > 0 ? "warn" : "neutral",
+    };
+  } else if (
+    snapshot.phase === "TURN" &&
+    isMyTurn &&
+    snapshot.publicEventCard?.eventId === "evt-flash-dip" &&
+    snapshot.myCash >= selectedDipShares * FLASH_DIP_PRICE
+  ) {
+    const after = snapshot.myCash - selectedDipShares * FLASH_DIP_PRICE;
+    cashPreview = {
+      text: `After: ${formatMoney(after)}`,
+      tone: "neutral",
+    };
+  } else if (selectedBuyoutChoice) {
+    const after = snapshot.myCash - selectedBuyoutChoice.offerPrice;
+    const shift = getTierShiftHint(snapshot.myCash, after);
+    cashPreview = {
+      text: `If sold: ${formatMoney(after)}${shift ? ` (${shift})` : ""}`,
+      tone: "neutral",
+    };
+  }
+
+  const privateDeed = snapshot.myPrivateDeed;
+  const privateDeedPayout = privateDeed
+    ? getEffectiveAssetPayout(
+        privateDeed,
+        snapshot.economy,
+        snapshot.myInspectedCondition,
+      )
+    : 0;
+  const eventPersonalPreview = getEventPersonalPreview(
+    snapshot,
+    selectedNeighborhood,
+  );
+  const freezePreview =
+    snapshot.publicEventCard?.eventId === "evt-surprise-bill"
+      ? getFreezeChoicePreview(snapshot)
+      : null;
+
+  const hasActiveLoan =
+    me?.activeLoans.some((l) => l.borrowerId === me.id) ?? false;
+  const loanDueNow =
+    me?.activeLoans.some(
+      (l) => l.borrowerId === me.id && l.dueRound <= snapshot.round,
+    ) ?? false;
+  const goalProgress = getGoalProgress(snapshot);
+  const hasOfflinePlayer = snapshot.players.some((p) => !p.connected);
 
   return (
     <div className="app-shell" onPointerDown={unlockAudio}>
-      {toast && <div className="toast-banner">{toast}</div>}
-
       <header className="whisper-strip">
         <div className="whisper-left">
           <span className="round-label mono">
@@ -557,51 +728,76 @@ export function App() {
               ? "Setup"
               : `R${snapshot.round}/${snapshot.maxRounds}`}
           </span>
-          {snapshot.phase !== "GOAL_SELECT" && (
-            <span className={`economy-pill ${economyClass}`}>
-              {formatEconomyLabel(snapshot.economy)}
-              {forecastClass && (
-                <span
-                  className={`forecast-dot ${forecastClass}`}
-                  title={`Next round: ${snapshot.nextEconomyForecast}`}
-                />
-              )}
+          {activeSheet !== null && activeTimerSecs !== null ? (
+            <span
+              className={`header-timer-pill mono ${activeTimerSecs <= 4 ? "urgent" : ""}`}
+            >
+              <TimerIcon size={12} />
+              {activeTimerSecs}s
             </span>
+          ) : (
+            snapshot.phase !== "GOAL_SELECT" && (
+              <button
+                type="button"
+                className={`economy-pill ${economyClass} ${activeSheet === "economy" ? "sheet-open" : ""}`}
+                aria-label="Economy reference"
+                onClick={() => toggleSheet("economy")}
+              >
+                <span className="econ-label-full">
+                  {formatEconomyLabel(snapshot.economy)}
+                </span>
+                <span className="econ-label-short">
+                  {formatEconomyShort(snapshot.economy)}
+                </span>
+                {snapshot.nextEconomyForecast && forecastClass && (
+                  <span className={`forecast-tag ${forecastClass}`}>
+                    → {formatEconomyShort(snapshot.nextEconomyForecast)}
+                  </span>
+                )}
+              </button>
+            )
           )}
         </div>
 
         <div className="whisper-right">
-          <div className="player-pips" title="Player turn progress">
-            {snapshot.players.map((player, index) => {
-              const isActive = player.id === snapshot.activePlayerId;
-              const isDone =
-                snapshot.phase === "TURN" &&
-                activeIndex !== -1 &&
-                index < activeIndex;
-              return (
-                <span
-                  key={player.id}
-                  title={player.name}
-                  className={[
-                    "pip",
-                    isActive ? "active" : isDone ? "done" : "",
-                    player.connected ? "" : "offline",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                />
-              );
-            })}
-          </div>
+          {snapshot.phase !== "FINISHED" && (
+            <div className="player-pips" title="Player progress">
+              {snapshot.players.map((player, index) => {
+                const isSelf = player.id === snapshot.myPlayerId;
+                const isReadyPhase =
+                  snapshot.phase === "GOAL_SELECT" ||
+                  snapshot.phase === "ROUND_SLIP";
+                const isActive =
+                  !isReadyPhase && player.id === snapshot.activePlayerId;
+                const isDone = isReadyPhase
+                  ? player.ready
+                  : snapshot.phase === "TURN" &&
+                    activeIndex !== -1 &&
+                    index < activeIndex;
+                return (
+                  <span
+                    key={player.id}
+                    title={player.name}
+                    className={[
+                      "pip",
+                      isActive ? "active" : isDone ? "done" : "",
+                      isSelf ? "self" : "",
+                      player.connected ? "" : "offline",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  />
+                );
+              })}
+            </div>
+          )}
           <button
             type="button"
-            className="mute-btn"
+            className={`mute-btn ${activeSheet === "rules" ? "active" : ""}`}
             aria-label="How to play"
-            onClick={() =>
-              setActiveSheet((prev) => (prev === "rules" ? null : "rules"))
-            }
+            onClick={() => toggleSheet("rules")}
           >
-            <RulesIcon />
+            <RulesIcon size={16} />
           </button>
           <button
             type="button"
@@ -610,63 +806,97 @@ export function App() {
             aria-pressed={muted}
             onClick={handleToggleMute}
           >
-            {muted ? <SoundOffIcon /> : <SoundOnIcon />}
+            {muted ? <SoundOffIcon size={16} /> : <SoundOnIcon size={16} />}
           </button>
         </div>
       </header>
 
-      {snapshot.phase !== "GOAL_SELECT" && (
-        <button
-          key={`feed-${latestEntry?.id ?? 0}`}
-          type="button"
-          className={`table-feed-ticker ${latestEntry ? "feed-pulse" : ""}`}
-          data-testid="table-feed-ticker"
-          onClick={() =>
-            setActiveSheet((prev) => (prev === "log" ? null : "log"))
-          }
-        >
-          <span className="feed-line-primary">
-            <span className="feed-icon">
-              <FeedCategoryIcon
-                category={latestEntry?.category ?? "ROUND"}
-                size={13}
-              />
+      <div className="stage-viewport">
+        {showFeed && (
+          <button
+            type="button"
+            className={`table-feed-ticker ${feedPulsing ? "feed-pulse" : ""}`}
+            data-testid="table-feed-ticker"
+            aria-label="Open table log"
+            onClick={() => toggleSheet("log")}
+          >
+            <span className="feed-content">
+              <span className="feed-line-primary">
+                <span className="feed-icon">
+                  <FeedCategoryIcon
+                    category={latestEntry?.category ?? "ROUND"}
+                    size={13}
+                  />
+                </span>
+                <span className="feed-text">
+                  {latestEntry
+                    ? renderStyledLogText(latestEntry.text)
+                    : "Match underway — tap for table log"}
+                </span>
+              </span>
+              <span className="feed-line-secondary">
+                {prevEntry
+                  ? renderStyledLogText(prevEntry.text)
+                  : "Tap feed anytime for round-by-round history"}
+              </span>
             </span>
-            <span className="feed-text">
-              {latestEntry?.text ?? "Match underway — tap for table log"}
+            <span className="feed-chevron" aria-hidden="true">
+              <ChevronRightIcon size={14} />
             </span>
-          </span>
-          <span className="feed-line-secondary">
-            {prevEntry?.text ?? "Tap feed anytime for round-by-round history"}
-          </span>
-        </button>
-      )}
+          </button>
+        )}
 
-      {!connected && <div className="reconnect-banner">Reconnecting…</div>}
+        {toast && (
+          <div className={`toast-banner ${toast.tone}`} role="status">
+            {toast.message}
+          </div>
+        )}
 
-      <main className="center-stage">
-        <FocalCard
+        {!connected && <div className="reconnect-banner">Reconnecting…</div>}
+
+        <main className="center-stage">
+          <FocalCard
+            snapshot={snapshot}
+            nowMs={nowMs}
+            selectedDipShares={selectedDipShares}
+            onSelectDipShares={setSelectedDipShares}
+            selectedNeighborhood={selectedNeighborhood}
+            onSelectNeighborhood={setSelectedNeighborhood}
+            selectedRenovationDeedId={selectedRenovationDeedId}
+            onSelectRenovationDeedId={setSelectedRenovationDeedId}
+            selectedBuyoutTarget={selectedBuyoutTarget}
+            onSelectBuyoutTarget={setSelectedBuyoutTarget}
+            sealedBidAmount={sealedBidAmount}
+            onChangeSealedBid={setSealedBidAmount}
+            onSelectGoal={(goalId) =>
+              sendEvent({ type: "SELECT_GOAL", goalId })
+            }
+            onInspectDeed={() => sendEvent({ type: "INSPECT_DEED" })}
+            onFundLoan={(loanRequestId) =>
+              sendEvent({ type: "FUND_LOAN", loanRequestId })
+            }
+          />
+        </main>
+
+        <SheetDrawer
+          sheet={activeSheet}
+          handTab={handTab}
+          onChangeHandTab={setHandTab}
+          tradeQty={tradeQty}
+          onChangeTradeQty={setTradeQty}
           snapshot={snapshot}
-          nowMs={nowMs}
-          selectedDipShares={selectedDipShares}
-          onSelectDipShares={setSelectedDipShares}
-          selectedNeighborhood={selectedNeighborhood}
-          onSelectNeighborhood={setSelectedNeighborhood}
-          selectedRenovationDeedId={selectedRenovationDeedId}
-          onSelectRenovationDeedId={setSelectedRenovationDeedId}
-          selectedBuyoutTarget={selectedBuyoutTarget}
-          onSelectBuyoutTarget={setSelectedBuyoutTarget}
-          sealedBidAmount={sealedBidAmount}
-          onChangeSealedBid={setSealedBidAmount}
-          onSelectGoal={(goalId) => sendEvent({ type: "SELECT_GOAL", goalId })}
-          onInspectDeed={() => sendEvent({ type: "INSPECT_DEED" })}
-          onFundLoan={(loanRequestId) =>
-            sendEvent({ type: "FUND_LOAN", loanRequestId })
+          onClose={() => {
+            setActiveSheet(null);
+            setTradeQty(1);
+          }}
+          onTradeIndex={(deltaShares) =>
+            sendEvent({ type: "TRADE_INDEX", deltaShares })
           }
-          onOpenLoanSheet={() => setActiveSheet("hand")}
-          onLeave={handleLeave}
+          onSellDeed={(deedId) => sendEvent({ type: "SELL_DEED", deedId })}
+          onRequestLoan={handleRequestLoan}
+          onHostForceAdvance={() => sendEvent({ type: "HOST_FORCE_ADVANCE" })}
         />
-      </main>
+      </div>
 
       <footer className="bottom-tray">
         <div className="tray-top">
@@ -677,26 +907,61 @@ export function App() {
             </span>
           </div>
           <div className="sheet-triggers">
-            {(["hand", "goal", "table", "economy"] as const).map((sheetId) => (
-              <button
-                key={sheetId}
-                type="button"
-                className={`sheet-chip ${activeSheet === sheetId ? "active" : ""}`}
-                onClick={() =>
-                  setActiveSheet((prev) => (prev === sheetId ? null : sheetId))
-                }
-              >
-                {sheetId === "hand"
-                  ? "Hand"
-                  : sheetId === "goal"
-                    ? "Goal"
-                    : sheetId === "table"
-                      ? "Table"
-                      : "Econ"}
-              </button>
-            ))}
+            <button
+              type="button"
+              className={`sheet-chip ${activeSheet === "hand" ? "active" : ""}`}
+              data-testid="sheet-tab-hand"
+              aria-label="Hand"
+              disabled={snapshot.phase === "GOAL_SELECT"}
+              onClick={() => toggleSheet("hand")}
+            >
+              <HandIcon size={13} />
+              <span>Hand</span>
+              {hasActiveLoan && (
+                <span
+                  className={`chip-dot ${loanDueNow ? "warn" : "brass"}`}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+            <button
+              type="button"
+              className={`sheet-chip ${activeSheet === "goal" ? "active" : ""}`}
+              data-testid="sheet-tab-goal"
+              aria-label="Goal"
+              disabled={snapshot.phase === "GOAL_SELECT"}
+              onClick={() => toggleSheet("goal")}
+            >
+              <GoalIcon size={13} />
+              <span>Goal</span>
+              {goalProgress?.status === "met" && (
+                <span className="chip-dot pos" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              className={`sheet-chip ${activeSheet === "table" ? "active" : ""}`}
+              data-testid="sheet-tab-table"
+              aria-label="Table"
+              onClick={() => toggleSheet("table")}
+            >
+              <TableIcon size={13} />
+              <span>Table</span>
+              {hasOfflinePlayer && (
+                <span className="chip-dot warn" aria-hidden="true" />
+              )}
+            </button>
           </div>
         </div>
+
+        {cashPreview && (
+          <div
+            className={`cash-preview-bar mono ${cashPreview.tone}`}
+            data-testid="cash-preview"
+          >
+            {cashPreview.text}
+          </div>
+        )}
 
         {snapshot.phase === "GOAL_SELECT" && (
           <div className="waiting-strip">
@@ -706,23 +971,20 @@ export function App() {
           </div>
         )}
 
-        {snapshot.phase === "TURN" && isMyTurn && snapshot.myPrivateDeed && (
+        {snapshot.phase === "TURN" && isMyTurn && privateDeed && (
           <div className="tray-actions">
             <button
               type="button"
               className="btn-primary"
-              disabled={snapshot.myCash < snapshot.myPrivateDeed.cost}
+              disabled={snapshot.myCash < privateDeed.cost}
               onClick={() => sendEvent({ type: "BUY_DEED" })}
             >
               <span className="btn-main">
-                Buy {formatMoney(snapshot.myPrivateDeed.cost)}
+                Buy {formatMoney(privateDeed.cost)}
               </span>
               <span className="btn-sub">
-                Earn{" "}
-                {formatSignedMoney(
-                  snapshot.myPrivateDeed.payouts[snapshot.economy],
-                )}
-                /rd
+                → {formatMoney(Math.max(0, snapshot.myCash - privateDeed.cost))}{" "}
+                · {formatSignedMoney(privateDeedPayout)}/rd
               </span>
             </button>
             <button
@@ -731,7 +993,10 @@ export function App() {
               onClick={() => sendEvent({ type: "SEND_TO_AUCTION" })}
             >
               <span className="btn-main">Auction (20s)</span>
-              <span className="btn-sub">Earn 20% broker cut</span>
+              <span className="btn-sub">
+                +{formatMoney(getBrokerCut(privateDeed.auctionStartPrice))}+ cut
+                if sold
+              </span>
             </button>
           </div>
         )}
@@ -747,7 +1012,11 @@ export function App() {
                 onClick={() => sendEvent({ type: "RESOLVE_EVENT" })}
               >
                 <span className="btn-main">Resolve Event</span>
-                <span className="btn-sub">Apply to whole table</span>
+                <span className="btn-sub">
+                  {eventPersonalPreview
+                    ? `You: ${eventPersonalPreview.label}`
+                    : "Apply to whole table"}
+                </span>
               </button>
             </div>
           )}
@@ -771,7 +1040,15 @@ export function App() {
                   Buy {selectedDipShares} (
                   {formatMoney(selectedDipShares * FLASH_DIP_PRICE)})
                 </span>
-                <span className="btn-sub">Special $6k dip price</span>
+                <span className="btn-sub">
+                  →{" "}
+                  {formatMoney(
+                    Math.max(
+                      0,
+                      snapshot.myCash - selectedDipShares * FLASH_DIP_PRICE,
+                    ),
+                  )}
+                </span>
               </button>
               <button
                 type="button"
@@ -781,7 +1058,9 @@ export function App() {
                 }
               >
                 <span className="btn-main">Skip Dip</span>
-                <span className="btn-sub">Keep your cash</span>
+                <span className="btn-sub">
+                  Keep {formatMoney(snapshot.myCash)}
+                </span>
               </button>
             </div>
           )}
@@ -803,7 +1082,11 @@ export function App() {
                 <span className="btn-main">
                   Grant {NEIGHBORHOOD_LABELS[selectedNeighborhood]}
                 </span>
-                <span className="btn-sub">+$4k per Asset there</span>
+                <span className="btn-sub">
+                  {eventPersonalPreview
+                    ? `You: ${eventPersonalPreview.label}`
+                    : "+$4k per Asset there"}
+                </span>
               </button>
             </div>
           )}
@@ -820,16 +1103,20 @@ export function App() {
                 }
               >
                 <span className="btn-main">Pay $8k</span>
-                <span className="btn-sub">Cash or auto-sell</span>
+                <span className="btn-sub">
+                  →{" "}
+                  {formatMoney(
+                    eventPersonalPreview?.cashAfter ?? snapshot.myCash,
+                  )}
+                  {eventPersonalPreview && eventPersonalPreview.sharesSold > 0
+                    ? ` (−${eventPersonalPreview.sharesSold} sh)`
+                    : ""}
+                </span>
               </button>
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={
-                  (me?.deeds.filter(
-                    (d) => !me.frozenDeedIds.includes(d.instanceId),
-                  ).length ?? 0) === 0
-                }
+                disabled={freezePreview === null}
                 onClick={() =>
                   sendEvent({
                     type: "RESOLVE_SURPRISE_BILL",
@@ -837,8 +1124,16 @@ export function App() {
                   })
                 }
               >
-                <span className="btn-main">Freeze Best</span>
-                <span className="btn-sub">$0 payout this slip</span>
+                <span className="btn-main">
+                  {freezePreview
+                    ? `Freeze ${freezePreview.deed.name}`
+                    : "Freeze"}
+                </span>
+                <span className="btn-sub">
+                  {freezePreview
+                    ? `Lose ${formatMoney(freezePreview.payoutLost)} this slip`
+                    : "No Asset to freeze"}
+                </span>
               </button>
             </div>
           )}
@@ -861,7 +1156,11 @@ export function App() {
                 }
               >
                 <span className="btn-main">Upgrade $10k</span>
-                <span className="btn-sub">Raise condition tier</span>
+                <span className="btn-sub">
+                  →{" "}
+                  {formatMoney(Math.max(0, snapshot.myCash - RENOVATION_COST))}{" "}
+                  · +$3k/rd
+                </span>
               </button>
               <button
                 type="button"
@@ -871,7 +1170,9 @@ export function App() {
                 }
               >
                 <span className="btn-main">Skip (+$4k)</span>
-                <span className="btn-sub">Collect cash bonus</span>
+                <span className="btn-sub">
+                  → {formatMoney(snapshot.myCash + RENOVATION_SKIP_BONUS)}
+                </span>
               </button>
             </div>
           )}
@@ -897,7 +1198,16 @@ export function App() {
                   <span className="btn-main">
                     Offer {formatMoney(selectedBuyoutChoice.offerPrice)}
                   </span>
-                  <span className="btn-sub">20s rival buyout</span>
+                  <span className="btn-sub">
+                    →{" "}
+                    {formatMoney(
+                      Math.max(
+                        0,
+                        snapshot.myCash - selectedBuyoutChoice.offerPrice,
+                      ),
+                    )}{" "}
+                    if accepted
+                  </span>
                 </button>
               )}
               <button
@@ -908,14 +1218,16 @@ export function App() {
                 onClick={() => sendEvent({ type: "SKIP_BUYOUT" })}
               >
                 <span className="btn-main">Skip (+$8k)</span>
-                <span className="btn-sub">Take finder&apos;s fee</span>
+                <span className="btn-sub">
+                  → {formatMoney(snapshot.myCash + BUYOUT_FINDERS_FEE)}
+                </span>
               </button>
             </div>
           )}
 
         {snapshot.phase === "TURN" &&
           isMyTurn &&
-          !snapshot.myPrivateDeed &&
+          !privateDeed &&
           !snapshot.publicEventCard && (
             <div className="tray-actions single">
               <button
@@ -968,7 +1280,17 @@ export function App() {
                 <span className="btn-main">
                   Lock {formatMoney(sealedBidAmount)}
                 </span>
-                <span className="btn-sub">One sealed bid</span>
+                <span className="btn-sub">
+                  {(() => {
+                    const impact = getAuctionBidImpact(
+                      snapshot,
+                      sealedBidAmount,
+                    );
+                    return impact.sharesSold > 0
+                      ? `→ ${formatMoney(impact.cashAfter)} (−${impact.sharesSold} sh)`
+                      : `→ ${formatMoney(impact.cashAfter)} if won`;
+                  })()}
+                </span>
               </button>
               <button
                 type="button"
@@ -998,7 +1320,13 @@ export function App() {
                 <span className="btn-main">
                   Defend {formatMoney(buyout.defenseCost)}
                 </span>
-                <span className="btn-sub">Pay to keep Asset</span>
+                <span className="btn-sub">
+                  →{" "}
+                  {formatMoney(
+                    Math.max(0, snapshot.myCash - buyout.defenseCost),
+                  )}{" "}
+                  · keep asset
+                </span>
               </button>
               <button
                 type="button"
@@ -1010,7 +1338,17 @@ export function App() {
                 <span className="btn-main">
                   Accept {formatMoney(buyout.offerPrice)}
                 </span>
-                <span className="btn-sub">Sell Asset for cash</span>
+                <span className="btn-sub">
+                  → {formatMoney(snapshot.myCash + buyout.offerPrice)} · lose{" "}
+                  {formatSignedMoney(
+                    buyout.deed.payouts[snapshot.economy] +
+                      DEED_CONDITION_MODIFIERS[
+                        snapshot.myDeedConditions[buyout.deed.instanceId] ??
+                          "STANDARD"
+                      ],
+                  )}
+                  /rd
+                </span>
               </button>
             </div>
           ) : (
@@ -1059,21 +1397,14 @@ export function App() {
         )}
 
         {snapshot.phase === "FINISHED" && (
-          <div className="waiting-strip">Game over — thanks for playing</div>
+          <div className="tray-actions single">
+            <button type="button" className="btn-primary" onClick={handleLeave}>
+              <span className="btn-main">New Room</span>
+              <span className="btn-sub">Return to lobby</span>
+            </button>
+          </div>
         )}
       </footer>
-
-      <SheetDrawer
-        sheet={activeSheet}
-        snapshot={snapshot}
-        onClose={() => setActiveSheet(null)}
-        onTradeIndex={(deltaShares) =>
-          sendEvent({ type: "TRADE_INDEX", deltaShares })
-        }
-        onSellDeed={(deedId) => sendEvent({ type: "SELL_DEED", deedId })}
-        onRequestLoan={handleRequestLoan}
-        onHostForceAdvance={() => sendEvent({ type: "HOST_FORCE_ADVANCE" })}
-      />
     </div>
   );
 }

@@ -248,7 +248,10 @@ export function LobbyRoomView({
                   />
                   {player.name}
                   {player.id === snapshot.hostPlayerId && (
-                    <HostMarkIcon size={10} className="host-mark" />
+                    <span className="host-badge">
+                      <HostMarkIcon size={11} className="host-mark" />
+                      <span>Host</span>
+                    </span>
                   )}
                 </span>
               ))}

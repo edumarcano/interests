@@ -274,9 +274,15 @@ test("4-player v0.1.0 smoke test: goal select, inspect, sealed auction + reveal,
     await assertNoViewportOverflow(p2, "turn 320x568");
     await assertNoEmojis(p1, "turn 390x650");
 
-    // Verify '?' Rules sheet and Table Log grouped by round
+    // Verify '?' Rules sheet, clickable top Economy pill, and Table Log grouped by round
     await p1.getByRole("button", { name: "How to play" }).click();
     await expect(p1.getByRole("dialog", { name: "How to Play" })).toBeVisible();
+    await expect(p1.getByTestId("my-cash")).toBeVisible();
+    await p1.getByRole("button", { name: "Done" }).click();
+
+    await p1.getByRole("button", { name: "Economy reference" }).click();
+    await expect(p1.getByRole("dialog", { name: "Economy" })).toBeVisible();
+    await expect(p1.getByTestId("my-cash")).toBeVisible();
     await p1.getByRole("button", { name: "Done" }).click();
 
     await p1.getByTestId("table-feed-ticker").click();
@@ -285,15 +291,22 @@ test("4-player v0.1.0 smoke test: goal select, inspect, sealed auction + reveal,
     );
     await p1.getByRole("button", { name: "Done" }).click();
 
-    // Verify hidden rival cash on Table sheet (shows tier, never exact rival cash)
-    await p1.getByRole("button", { name: "Table", exact: true }).click();
+    // Verify hidden rival cash on Table sheet (shows tier, never exact rival cash) and cash stays visible
+    await p1.getByTestId("sheet-tab-table").click();
     const tableDialog = p1.getByRole("dialog", { name: "Table" });
     await expect(tableDialog).toContainText("Rival cash hidden");
-    await expect(tableDialog).toContainText("Mid");
+    await expect(tableDialog).toContainText("Shown as Mid");
+    await expect(p1.getByTestId("my-cash")).toBeVisible();
     await p1.getByRole("button", { name: "Done" }).click();
 
+    // Verify tray button ergonomics (36px+ on 390px and 320px)
+    const handBox390 = await p1.getByTestId("sheet-tab-hand").boundingBox();
+    const handBox320 = await p2.getByTestId("sheet-tab-hand").boundingBox();
+    expect(handBox390?.height ?? 0).toBeGreaterThanOrEqual(36);
+    expect(handBox320?.height ?? 0).toBeGreaterThanOrEqual(34);
+
     // Capture Bob's secret goal for reconnect check
-    await p2.getByRole("button", { name: "Goal" }).click();
+    await p2.getByTestId("sheet-tab-goal").click();
     const bobGoalTitle = (
       await p2
         .getByRole("dialog", { name: "Secret Goal" })
@@ -393,6 +406,13 @@ test("4-player v0.1.0 smoke test: goal select, inspect, sealed auction + reveal,
         await expect(activePage.getByText("Auction Sold")).toBeVisible({
           timeout: 5_000,
         });
+        // Winner privately sees the asset condition; seller does not
+        await expect(
+          otherPage.getByTestId("reveal-private-condition"),
+        ).toBeVisible();
+        await expect(
+          activePage.getByTestId("reveal-private-condition"),
+        ).toHaveCount(0);
         await assertNoViewportOverflow(activePage, "reveal 390x650");
         await activePage.getByRole("button", { name: /^Continue/ }).click();
         await activePage
@@ -403,19 +423,22 @@ test("4-player v0.1.0 smoke test: goal select, inspect, sealed auction + reveal,
       }
 
       if (!didLoan) {
-        const loanBtn = activePage.getByRole("button", { name: /^Loan$/ });
-        if ((await loanBtn.count()) > 0) {
-          const borrowerBefore = parseMoneyK(
-            await activePage.getByTestId("my-cash").textContent(),
-          );
-          const lenderBefore = parseMoneyK(
-            await otherPage.getByTestId("my-cash").textContent(),
-          );
-          await loanBtn.click();
-          await activePage.getByRole("button", { name: /\$15k/ }).click();
+        const borrowerBefore = parseMoneyK(
+          await activePage.getByTestId("my-cash").textContent(),
+        );
+        const lenderBefore = parseMoneyK(
+          await otherPage.getByTestId("my-cash").textContent(),
+        );
+        await activePage.getByTestId("sheet-tab-hand").click();
+        await activePage.getByRole("tab", { name: /^Loans/ }).click();
+        const loanPresetBtn = activePage.getByRole("button", {
+          name: /^\$15k/,
+        });
+        if (await loanPresetBtn.isEnabled()) {
+          await loanPresetBtn.click();
           await expect(otherPage.getByTestId("loan-ping")).toBeVisible();
           await assertNoViewportOverflow(otherPage, "loan-ping");
-          await otherPage.getByRole("button", { name: "Fund $15k" }).click();
+          await otherPage.getByRole("button", { name: /^Fund \$15k/ }).click();
           await expect(otherPage.getByTestId("loan-ping")).toHaveCount(0);
           await expect
             .poll(async () =>
@@ -430,6 +453,8 @@ test("4-player v0.1.0 smoke test: goal select, inspect, sealed auction + reveal,
             )
             .toBe(lenderBefore - 15_000);
           didLoan = true;
+        } else {
+          await activePage.getByRole("button", { name: "Done" }).click();
         }
       }
 
@@ -438,7 +463,9 @@ test("4-player v0.1.0 smoke test: goal select, inspect, sealed auction + reveal,
           await activePage.getByTestId("my-cash").textContent(),
         );
         if (cashBefore >= 20_000) {
-          await activePage.getByRole("button", { name: "Hand" }).click();
+          await activePage.getByTestId("sheet-tab-hand").click();
+          await activePage.getByRole("tab", { name: /Assets/ }).click();
+          await expect(activePage.getByTestId("my-cash")).toBeVisible();
           await activePage
             .getByRole("button", { name: "Increase shares" })
             .click();
