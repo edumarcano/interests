@@ -1,8 +1,0 @@
-export {
-  SESSION_COOKIE_NAME,
-  SOCKET_CLIENT_EVENTS,
-  SOCKET_ERROR_CODES,
-  SOCKET_PROTOCOL_VERSION,
-  SOCKET_SERVER_EVENTS,
-  type SocketErrorCode,
-} from "@interests/shared";
