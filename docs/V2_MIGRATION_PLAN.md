@@ -1,12 +1,12 @@
 # Interests v2 — Cleanup & Phased Migration Plan
 
-> **Purpose:** Give coding agents a clean, non-destructive reset path from the v1 simulation prototype (`v0.6-sim-archive`) to the lean, cloud-hosted **Interests v2** tabletop game—without dragging 400KB of v1 docs or 1,167 v1 tests into the new build.
+> **Purpose:** Give coding agents a clean, non-destructive reset path from the v1 simulation prototype (`archive/v1-sim`) to the lean, cloud-hosted **Interests v2** tabletop game—without dragging 400KB of v1 docs or 1,167 v1 tests into the new build.
 
 ## Step 0: Archive v1 & Reset Agent Context (Do This First)
 
 Before writing any v2 game code:
 
-1. **Tag the v1 milestone:** Create an annotated git tag `v0.6-sim-archive` on the current `main` commit (`4c318fd`) so the entire v1 simulation engine, Playwright suite, and docs remain preserved in git history.
+1. **Tag the v1 milestone:** Create an annotated git tag `archive/v1-sim` on the current `main` commit (`4c318fd`) so the entire v1 simulation engine, Playwright suite, and docs remain preserved in git history without polluting the `v0.1.0`+ SemVer release namespace.
 2. **Archive v1 docs:** Move the 6 v1 documents (`GAME_DESIGN.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `DEVELOPMENT.md`, `SIMULATION.md`, `LOCAL_PLAY.md`) into `docs/archive/v1/`.
 3. **Update root `AGENTS.md`:** Add a top-level **Interests v2 Authority Notice** (preserving existing repo/Remora/Biome tooling rules) stating:
    - Authoritative specs are strictly `docs/TABLETOP_RULES.md`, `docs/HOSTING_AND_ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md`, and `docs/V2_MIGRATION_PLAN.md`.
