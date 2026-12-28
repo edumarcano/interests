@@ -1,0 +1,210 @@
+// @vitest-environment happy-dom
+import type { RoomSnapshot } from "@interests/v2-protocol";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FocalCard } from "../src/components/FocalCard";
+import { EntryView, LobbyRoomView } from "../src/components/LobbyScreen";
+import { SheetDrawer } from "../src/components/Sheets";
+
+afterEach(cleanup);
+
+const baseSnapshot: RoomSnapshot = {
+  code: "FELT",
+  phase: "TURN",
+  round: 2,
+  maxRounds: 12,
+  economy: "STEADY",
+  nextEconomyForecast: "BOOM",
+  indexPrice: 10_000,
+  indexDividend: 1_000,
+  hostPlayerId: "p1",
+  activePlayerId: "p1",
+  focalCard: {
+    instanceId: "rent-duplex-1",
+    templateId: "rent-duplex",
+    name: "Elm Street Duplex",
+    kind: "RENTAL",
+    cost: 40_000,
+    payouts: { BOOM: 9_000, STEADY: 7_000, CRUNCH: 6_000 },
+    auctionStartPrice: 24_000,
+  },
+  activeAuction: null,
+  openLoanRequest: null,
+  lastRoundSlip: null,
+  turnEndsAtMs: 1_700_000_045_000,
+  roundSlipEndsAtMs: null,
+  deckRemaining: 28,
+  discardCount: 3,
+  hasTradedIndexThisTurn: false,
+  players: [
+    {
+      id: "p1",
+      name: "Alice",
+      cash: 50_000,
+      deeds: [],
+      indexShares: 1,
+      activeLoans: [],
+      loansCollectedCount: 0,
+      defaultPenalties: 0,
+      connected: true,
+      ready: false,
+      netWorth: 60_000,
+      secretGoalId: null,
+    },
+    {
+      id: "p2",
+      name: "Bob",
+      cash: 45_000,
+      deeds: [],
+      indexShares: 0,
+      activeLoans: [],
+      loansCollectedCount: 0,
+      defaultPenalties: 0,
+      connected: true,
+      ready: false,
+      netWorth: 45_000,
+      secretGoalId: null,
+    },
+    {
+      id: "p3",
+      name: "Carol",
+      cash: 50_000,
+      deeds: [],
+      indexShares: 0,
+      activeLoans: [],
+      loansCollectedCount: 0,
+      defaultPenalties: 0,
+      connected: true,
+      ready: false,
+      netWorth: 50_000,
+      secretGoalId: null,
+    },
+  ],
+  standings: null,
+  winnerIds: null,
+  myPlayerId: "p1",
+  mySecretGoal: {
+    id: "landlord",
+    title: "Landlord",
+    description: "Own at least 3 Rental Deeds",
+    bonusAmount: 40_000,
+  },
+};
+
+describe("Felt & Banknote web components", () => {
+  it("submits Create and Join room forms cleanly", () => {
+    const onCreate = vi.fn();
+    const onJoin = vi.fn();
+
+    render(
+      <EntryView
+        initialRoomCode=""
+        initialDisplayName=""
+        submitting={false}
+        error={null}
+        onCreate={onCreate}
+        onJoin={onJoin}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("Alex"), {
+      target: { value: "Alice" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Table" }));
+    expect(onCreate).toHaveBeenCalledWith("Alice");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Join Room" }));
+    fireEvent.change(screen.getByPlaceholderText("ABCD"), {
+      target: { value: "felt" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join Table" }));
+    expect(onJoin).toHaveBeenCalledWith("FELT", "Alice");
+  });
+
+  it("enables Start Match for host when 3–6 players are in the lobby", () => {
+    const onStartMatch = vi.fn();
+    render(
+      <LobbyRoomView
+        snapshot={{ ...baseSnapshot, phase: "LOBBY" }}
+        isConnected
+        muted={false}
+        onToggleMute={vi.fn()}
+        onStartMatch={onStartMatch}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("room-code").textContent).toBe("FELT");
+    fireEvent.click(screen.getByRole("button", { name: "Start Match" }));
+    expect(onStartMatch).toHaveBeenCalledOnce();
+  });
+
+  it("renders Deed focal card with price, economy payout, and Pass/Loan actions", () => {
+    const onPassTurn = vi.fn();
+    const onOpenLoanSheet = vi.fn();
+    render(
+      <FocalCard
+        snapshot={baseSnapshot}
+        nowMs={1_700_000_000_000}
+        onFundLoan={vi.fn()}
+        onOpenLoanSheet={onOpenLoanSheet}
+        onPassTurn={onPassTurn}
+        onLeave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Elm Street Duplex")).toBeTruthy();
+    expect(screen.getByText("$40k")).toBeTruthy();
+    expect(screen.getByText("+$7k")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+    expect(onPassTurn).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Loan" }));
+    expect(onOpenLoanSheet).toHaveBeenCalledOnce();
+  });
+
+  it("renders Hand drawer with multi-share Index stepper, Escape dismissal, and 1-tap loan presets", () => {
+    const onTradeIndex = vi.fn();
+    const onRequestLoan = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <SheetDrawer
+        sheet="hand"
+        snapshot={baseSnapshot}
+        onClose={onClose}
+        onTradeIndex={onTradeIndex}
+        onSellDeed={vi.fn()}
+        onRequestLoan={onRequestLoan}
+      />,
+    );
+
+    // Starts at 1 with decrease disabled
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Decrease shares",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+
+    // Step up to 3 shares (Sell disabled since player only owns 1 share)
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    expect(screen.getByTestId("index-qty").textContent).toBe("3");
+    expect(
+      (screen.getByRole("button", { name: /Sell 3/ }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Buy 3/ }));
+    expect(onTradeIndex).toHaveBeenCalledWith(3);
+    expect(screen.getByTestId("index-qty").textContent).toBe("1");
+
+    // Escape closes even when focus is on window/document
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /\$25k/ }));
+    expect(onRequestLoan).toHaveBeenCalledWith(25_000);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});

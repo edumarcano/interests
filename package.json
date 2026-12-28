@@ -5,11 +5,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "dev:server": "pnpm --filter @interests/server dev",
+    "dev:worker": "pnpm --filter @interests/worker dev",
     "dev:web": "pnpm --filter @interests/web dev",
-    "dev": "pnpm --parallel --filter @interests/server --filter @interests/web dev",
+    "dev": "pnpm --parallel --filter @interests/worker --filter @interests/web dev",
     "build:web": "pnpm --filter @interests/web build",
-    "play": "tsx scripts/play.ts",
     "typecheck": "pnpm -r exec tsc --noEmit",
     "lint": "biome check .",
     "format": "biome format --write .",
