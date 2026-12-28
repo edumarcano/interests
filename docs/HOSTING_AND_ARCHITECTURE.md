@@ -18,7 +18,7 @@ apps/
   worker/           # Cloudflare Worker + GameRoom Durable Object (deployed via wrangler)
 packages/
   v2-protocol/      # Zod/TS schemas for ClientEvent, ServerMessage, RoomSnapshot
-  v2-rules/         # Constants, 16-deed starter deck, 8 events, 6 competitive goals, economy table
+  v2-rules/         # Constants, 16-asset starter deck, 8 events, 6 competitive goals, economy table
   v2-engine/        # Pure deterministic state reducer (zero I/O, 100% Vitest-tested)
 ```
 
@@ -27,7 +27,7 @@ packages/
 1. **Create Room (`POST /api/rooms`):** Worker generates a unique 4-letter uppercase code (excluding ambiguous `I`, `O`, `0`, `1`), derives `env.GAME_ROOM.idFromName(code)`, initializes room metadata, and returns `{ code, seatToken, playerId }`.
 2. **Join Room (`POST /api/rooms/:code/join`):** Validates room is in `LOBBY`, `players.length < 6`, and display name is non-empty. Issues a random UUID `seatToken` stored in `localStorage`.
 3. **Connect WebSocket (`GET /api/rooms/:code/ws?token=<seatToken>`):** Worker routes directly to the matching Durable Object. The DO verifies `seatToken`, binds the WebSocket via Hibernation attachments, marks `connected: true`, and sends the player-scoped `RoomSnapshot`.
-4. **Reconnects:** Locking a phone or refreshing reconnects automatically with the saved `seatToken` and restores exact phase, private cash, private goal choices, inspected deed condition, and active reveal state.
+4. **Reconnects:** Locking a phone or refreshing reconnects automatically with the saved `seatToken` and restores exact phase, private cash, private goal choices, inspected asset condition, and active reveal state.
 5. **Cleanup:** Completed or abandoned rooms schedule a 24-hour cleanup alarm to wipe SQLite state.
 
 ## 4. Authoritative Timers (Relaxed Tabletop Pacing)
@@ -40,10 +40,12 @@ Only simultaneous/rival responses use countdown timers—**never** auto-skip nor
 
 ## 5. Privacy-Scoped Snapshots & WebSocket Contract
 
+*Terminology note:* User-facing UI and rules refer to Rentals and Businesses as **Assets**; internal protocol keys retain `deed*` names for continuity.
+
 Every player receives an allowlisted `RoomSnapshot` projected per-socket by the Durable Object so private data never leaks over the wire:
 
 - **Public fields:** `code`, `phase` (`LOBBY | GOAL_SELECT | TURN | AUCTION | BUYOUT | REVEAL | ROUND_SLIP | FINISHED`), `round`, `maxRounds`, `economy`, `nextEconomyForecast`, `indexPrice`, `activePlayerId`, `publicFocalSummary` (e.g. `"Reviewing a Downtown Business"` while private, full card once Auction/Event/Reveal), `activeAuction` (shows *who* locked in a bid, never the bid amounts until Reveal), `activeBuyout`, `lastReveal`, `openLoanRequest`, `recentLog` (last 25 entries with round number & category), and `players[]` (id, name, **cashTier: `LOW | MID | HIGH`** — never exact rival cash, deeds without hidden conditions, indexShares, activeLoans, connected, ready).
-- **Private fields (injected per-socket by the DO):** `myPlayerId`, `myCash`, `myOfferedGoals` (in `GOAL_SELECT`), `mySecretGoal`, `myPrivateDeed` (active player's flipped deed before auction/buy), `myInspectedCondition` (if inspected), and `myDeedConditions` (conditions of deeds you own).
+- **Private fields (injected per-socket by the DO):** `myPlayerId`, `myCash`, `myOfferedGoals` (in `GOAL_SELECT`), `mySecretGoal`, `myPrivateDeed` (active player's flipped asset before auction/buy), `myInspectedCondition` (if inspected), and `myDeedConditions` (conditions of assets you own).
 
 ### Client → Server Events
 
@@ -51,9 +53,9 @@ Every player receives an allowlisted `RoomSnapshot` projected per-socket by the 
 | :--- | :--- | :--- |
 | `START_MATCH` | `{}` (host only, 3–6 players) | `LOBBY` |
 | `SELECT_GOAL` | `{ goalId: string }` | `GOAL_SELECT` |
-| `INSPECT_DEED` | `{}` ($5k fee, private reveal) | `TURN` (active player, Deed) |
-| `BUY_DEED` | `{}` | `TURN` (active player, Deed) |
-| `SEND_TO_AUCTION` | `{}` | `TURN` (active player, Deed) |
+| `INSPECT_DEED` | `{}` ($5k fee, private reveal) | `TURN` (active player, Asset) |
+| `BUY_DEED` | `{}` | `TURN` (active player, Asset) |
+| `SEND_TO_AUCTION` | `{}` | `TURN` (active player, Asset) |
 | `RESOLVE_EVENT` | `{ choice?: string \| number }` | `TURN` (active player, Event) |
 | `TRADE_INDEX` | `{ deltaShares: number }` | `TURN` (active player) |
 | `SELL_DEED` | `{ deedId: string }` | `TURN` (active player; 100% Boom / 80% Steady / 70% Recession) |
