@@ -256,6 +256,26 @@ importers:
         specifier: ^4.19.3
         version: 4.23.13
 
+  packages/v2-engine:
+    dependencies:
+      '@interests/v2-protocol':
+        specifier: workspace:*
+        version: link:../v2-protocol
+      '@interests/v2-rules':
+        specifier: workspace:*
+        version: link:../v2-rules
+
+  packages/v2-protocol:
+    dependencies:
+      '@interests/v2-rules':
+        specifier: workspace:*
+        version: link:../v2-rules
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
+
+  packages/v2-rules: {}
+
 packages:
 
   '@babel/code-frame@7.29.7':

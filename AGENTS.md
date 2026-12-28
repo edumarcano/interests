@@ -2,12 +2,29 @@
 
 Canonical instruction source for AI coding agents (`Interests`). Tool-specific rule files only bridge here and must not duplicate instructions.
 
-## Source of truth
+## Interests v2 Authority Notice
 
-- `docs/GAME_DESIGN.md`: authoritative for game rules, balance intent, and status (LOCKED, PROTOTYPE, TENTATIVE, OPEN, POST-V1).
-- `docs/DECISIONS.md`: authoritative for accepted implementation decisions; supersedes examples in `ARCHITECTURE.md`.
-- `docs/ARCHITECTURE.md`: authoritative for system boundaries, package ownership, data flow, and milestones unless superseded by `DECISIONS.md`.
-- `docs/DEVELOPMENT.md`: current milestone status, playtest findings, and gameplay priorities.
+> **ACTIVE SPEC:** Interests is migrating to **Interests v2** (lean, cloud-hosted tabletop game).
+
+- Authoritative specs are strictly:
+  - `docs/TABLETOP_RULES.md`
+  - `docs/HOSTING_AND_ARCHITECTURE.md`
+  - `docs/DESIGN_SYSTEM.md`
+  - `docs/V2_MIGRATION_PLAN.md`
+- **Do not** read or import mechanics, types, or UI patterns from `docs/archive/v1/` or legacy v1 packages (`packages/rules`, `packages/engine`, `packages/shared`, `packages/simulation`, `apps/server`, and legacy v1 `apps/web`).
+- The v1 simulation prototype is preserved in git history under the annotated tag `archive/v1-sim` (`4c318fd`).
+- All repository tooling rules below (Biome, TypeScript, Vitest, Remora harness, git branch discipline) remain in effect.
+
+## Source of truth (Legacy v1 — archived)
+
+> Archived under `docs/archive/v1/` for historical reference only; superseded by the Interests v2 specs above.
+
+- `docs/archive/v1/GAME_DESIGN.md`
+- `docs/archive/v1/DECISIONS.md`
+- `docs/archive/v1/ARCHITECTURE.md`
+- `docs/archive/v1/DEVELOPMENT.md`
+- `docs/archive/v1/SIMULATION.md`
+- `docs/archive/v1/LOCAL_PLAY.md`
 - `AGENTS.md`: governs agent operations. Never silently redefine game design or architecture.
 - `.remora/standards/engineering.md`: shared engineering baseline and workflow standards.
 
