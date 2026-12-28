@@ -5,6 +5,9 @@ import {
   evaluateSecretGoal,
   FORCED_DEED_SALE_PCT,
   getDeedPercentagePrice,
+  getNeighborhoodCounts,
+  NEIGHBORHOODS,
+  type Neighborhood,
   SECRET_GOAL_BONUS,
 } from "@interests/v2-rules";
 import type { GameState, PlayerState } from "./types";
@@ -21,7 +24,11 @@ export function getCurrentEconomy(state: GameState): EconomyState {
 }
 
 export function getNextEconomyForecast(state: GameState): EconomyState | null {
-  if (state.phase === "LOBBY" || state.phase === "FINISHED") {
+  if (
+    state.phase === "LOBBY" ||
+    state.phase === "GOAL_SELECT" ||
+    state.phase === "FINISHED"
+  ) {
     return null;
   }
   if (state.round >= state.maxRounds) {
@@ -95,13 +102,37 @@ export function isPlayerGoalAchieved(
       businessCount += 1;
     }
   }
+  const neighborhoodCounts = getNeighborhoodCounts(player.deeds);
+  const maxRivalNeighborhoodCounts: Record<Neighborhood, number> = {
+    DOWNTOWN: 0,
+    HARBOR: 0,
+    MIDTOWN: 0,
+  };
+  let maxRivalCash = Number.NEGATIVE_INFINITY;
+  for (const rival of state.players) {
+    if (rival.id === player.id) continue;
+    if (rival.cash > maxRivalCash) {
+      maxRivalCash = rival.cash;
+    }
+    const rivalCounts = getNeighborhoodCounts(rival.deeds);
+    for (const n of NEIGHBORHOODS) {
+      if (rivalCounts[n] > maxRivalNeighborhoodCounts[n]) {
+        maxRivalNeighborhoodCounts[n] = rivalCounts[n];
+      }
+    }
+  }
+
   return evaluateSecretGoal(player.secretGoalId, {
     rentalCount,
     businessCount,
     indexShares: player.indexShares,
     loansCollectedCount: player.loansCollectedCount,
+    auctionsWonCount: player.auctionsWonCount,
     cash: player.cash,
+    maxRivalCash,
     unpaidDebt: getPlayerUnpaidDebt(state, player.id),
+    neighborhoodCounts,
+    maxRivalNeighborhoodCounts,
   });
 }
 
@@ -137,7 +168,7 @@ export function getForcedDeedSalePrice(cost: number): number {
  * Compute final standings using tie-breakers:
  * 1. Highest finalNetWorth
  * 2. Highest liquid cash
- * 3. Most deeds owned
+ * 3. Most assets owned
  * 4. Shared victory if still tied
  */
 export function computeStandings(state: GameState): PlayerStanding[] {

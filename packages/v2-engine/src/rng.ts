@@ -1,4 +1,5 @@
 import {
+  type DeedCondition,
   ECONOMY_MAX_DURATION_ROUNDS,
   ECONOMY_MIN_DURATION_ROUNDS,
   ECONOMY_STATES,
@@ -45,6 +46,16 @@ export function nextRandomInt(
 }
 
 /**
+ * Roll hidden asset condition: 25% Hidden Gem, 50% Standard, 25% Flawed.
+ */
+export function rollDeedCondition(rngState: number): RngStep<DeedCondition> {
+  const step = nextRandomInt(rngState, 1, 4);
+  if (step.value === 1) return { state: step.state, value: "GEM" };
+  if (step.value === 4) return { state: step.state, value: "FLAWED" };
+  return { state: step.state, value: "STANDARD" };
+}
+
+/**
  * Deterministic Fisher-Yates shuffle returning a new array and updated RNG state.
  */
 export function shuffleArray<T>(
@@ -67,7 +78,7 @@ export function shuffleArray<T>(
 /**
  * Generate an economy schedule of length `maxRounds`:
  * - Round 1 always starts in STEADY.
- * - Each regime lasts 2–3 rounds.
+ * - Each regime lasts 2 to 3 rounds.
  * - Transitions always pick a different economy state.
  */
 export function generateEconomySchedule(

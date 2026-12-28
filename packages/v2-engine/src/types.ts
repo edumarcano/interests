@@ -2,10 +2,13 @@ import type {
   ErrorCode,
   GamePhase,
   OpenLoanRequestView,
+  RevealSummary,
+  RoundSlipPlayerEntry,
   RoundSlipSummary,
   TableLogEntry,
 } from "@interests/v2-protocol";
 import type {
+  DeedCondition,
   DeedInstance,
   EconomyState,
   LoanPrincipal,
@@ -28,12 +31,10 @@ export interface LoanRecord {
 export interface AuctionState {
   deed: DeedInstance;
   sellerPlayerId: string;
-  startingBid: number;
-  currentBid: number | null;
-  highBidderId: string | null;
-  nextBid: number;
+  minBid: number;
   endsAtMs: number;
-  bidCount: number;
+  /** Map of rival playerId -> sealed bid amount (whole $1k) or null (Pass). */
+  submissions: Record<string, number | null>;
 }
 
 export interface BuyoutState {
@@ -45,14 +46,21 @@ export interface BuyoutState {
   endsAtMs: number;
 }
 
+export interface StoredRoundSlip extends RoundSlipSummary {
+  entries: RoundSlipPlayerEntry[];
+}
+
 export interface PlayerState {
   id: string;
   name: string;
   cash: number;
   deeds: DeedInstance[];
+  frozenDeedIds: string[];
   indexShares: number;
+  offeredGoals: SecretGoalId[] | null;
   secretGoalId: SecretGoalId | null;
   loansCollectedCount: number;
+  auctionsWonCount: number;
   defaultPenalties: number;
   connected: boolean;
   ready: boolean;
@@ -71,15 +79,18 @@ export interface GameState {
   drawPile: TableCard[];
   discardPile: TableCard[];
   focalCard: TableCard | null;
+  focalDeedCondition: DeedCondition | null;
+  focalDeedInspected: boolean;
+  /** Hidden conditions for assets currently owned by players (keyed by instanceId). */
+  deedConditions: Record<string, DeedCondition>;
   hasTradedIndexThisTurn: boolean;
   activeAuction: AuctionState | null;
   activeBuyout: BuyoutState | null;
+  lastReveal: RevealSummary | null;
   openLoanRequest: OpenLoanRequestView | null;
   loans: LoanRecord[];
-  lastRoundSlip: RoundSlipSummary | null;
+  lastRoundSlip: StoredRoundSlip | null;
   recentLog: TableLogEntry[];
-  turnEndsAtMs: number | null;
-  roundSlipEndsAtMs: number | null;
   rngState: number;
   nextEntityId: number;
   revision: number;

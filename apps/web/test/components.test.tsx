@@ -21,27 +21,27 @@ const baseSnapshot: RoomSnapshot = {
   indexDividend: 1_000,
   hostPlayerId: "p1",
   activePlayerId: "p1",
-  focalCard: {
-    cardKind: "DEED",
-    instanceId: "rent-duplex-1",
-    templateId: "rent-duplex",
-    name: "Elm Street Duplex",
-    kind: "RENTAL",
-    neighborhood: "MIDTOWN",
-    cost: 40_000,
-    payouts: { BOOM: 9_000, STEADY: 7_000, CRUNCH: 6_000 },
-    auctionStartPrice: 24_000,
-  },
+  publicFocalSummary: "Alice is reviewing a Midtown Rental…",
+  publicEventCard: null,
   activeAuction: null,
   activeBuyout: null,
+  lastReveal: null,
   openLoanRequest: null,
   lastRoundSlip: null,
   recentLog: [
-    { id: 1, round: 1, text: "Match started (3 players, 12 rounds)" },
-    { id: 2, round: 2, text: "Bob passed on Downtown Studio" },
+    {
+      id: 1,
+      round: 1,
+      category: "ROUND",
+      text: "Match started (3 players, 12 rounds)",
+    },
+    {
+      id: 2,
+      round: 2,
+      category: "INSPECT",
+      text: "Alice inspected an asset ($5k)",
+    },
   ],
-  turnEndsAtMs: 1_700_000_045_000,
-  roundSlipEndsAtMs: null,
   deckRemaining: 42,
   discardCount: 5,
   hasTradedIndexThisTurn: false,
@@ -49,62 +49,106 @@ const baseSnapshot: RoomSnapshot = {
     {
       id: "p1",
       name: "Alice",
-      cash: 50_000,
+      cashTier: "MID",
       deeds: [],
+      frozenDeedIds: [],
       indexShares: 1,
       activeLoans: [],
       loansCollectedCount: 0,
+      auctionsWonCount: 0,
       defaultPenalties: 0,
       connected: true,
       ready: false,
-      netWorth: 60_000,
       secretGoalId: null,
     },
     {
       id: "p2",
       name: "Bob",
-      cash: 45_000,
+      cashTier: "LOW",
       deeds: [],
+      frozenDeedIds: [],
       indexShares: 0,
       activeLoans: [],
       loansCollectedCount: 0,
+      auctionsWonCount: 0,
       defaultPenalties: 0,
       connected: true,
       ready: false,
-      netWorth: 45_000,
       secretGoalId: null,
     },
     {
       id: "p3",
       name: "Carol",
-      cash: 50_000,
+      cashTier: "HIGH",
       deeds: [],
+      frozenDeedIds: [],
       indexShares: 0,
       activeLoans: [],
       loansCollectedCount: 0,
+      auctionsWonCount: 0,
       defaultPenalties: 0,
       connected: true,
       ready: false,
-      netWorth: 50_000,
       secretGoalId: null,
     },
   ],
   standings: null,
   winnerIds: null,
   myPlayerId: "p1",
+  myCash: 40_000,
+  myNetWorth: 50_000,
+  myOfferedGoals: null,
   mySecretGoal: {
-    id: "landlord",
-    title: "Landlord",
-    description: "Own at least 3 Rental Deeds",
+    id: "auction-shark",
+    title: "Auction Shark",
+    description: "Win at least 3 Sealed-Bid Auctions during the match",
     bonusAmount: 40_000,
   },
+  myPrivateDeed: {
+    instanceId: "rent-duplex-1",
+    templateId: "rent-duplex",
+    name: "Elm Street Duplex",
+    kind: "RENTAL",
+    neighborhood: "MIDTOWN",
+    cost: 40_000,
+    payouts: { BOOM: 6_000, STEADY: 4_000, RECESSION: 2_000 },
+    auctionStartPrice: 20_000,
+  },
+  myInspectedCondition: null,
+  myDeedConditions: {},
+  myRoundSlip: null,
+  myAuctionSubmission: null,
 };
 
-describe("Felt & Banknote web components", () => {
+function renderFocal(snapshot: RoomSnapshot, overrides = {}) {
+  return render(
+    <FocalCard
+      snapshot={snapshot}
+      nowMs={1_700_000_000_000}
+      selectedDipShares={1}
+      onSelectDipShares={vi.fn()}
+      selectedNeighborhood="DOWNTOWN"
+      onSelectNeighborhood={vi.fn()}
+      selectedRenovationDeedId={null}
+      onSelectRenovationDeedId={vi.fn()}
+      selectedBuyoutTarget={null}
+      onSelectBuyoutTarget={vi.fn()}
+      sealedBidAmount={20_000}
+      onChangeSealedBid={vi.fn()}
+      onSelectGoal={vi.fn()}
+      onInspectDeed={vi.fn()}
+      onFundLoan={vi.fn()}
+      onOpenLoanSheet={vi.fn()}
+      onLeave={vi.fn()}
+      {...overrides}
+    />,
+  );
+}
+
+describe("Felt & Banknote v0.1.0 web components", () => {
   it("submits Create and Join room forms cleanly", () => {
     const onCreate = vi.fn();
     const onJoin = vi.fn();
-
     render(
       <EntryView
         initialRoomCode=""
@@ -130,9 +174,9 @@ describe("Felt & Banknote web components", () => {
     expect(onJoin).toHaveBeenCalledWith("FELT", "Alice");
   });
 
-  it("enables Start Match for host when 3–6 players are in the lobby", () => {
+  it("renders Lobby How to Play card with zero emojis and enables Start Match", () => {
     const onStartMatch = vi.fn();
-    render(
+    const { container } = render(
       <LobbyRoomView
         snapshot={{ ...baseSnapshot, phase: "LOBBY" }}
         isConnected
@@ -142,15 +186,19 @@ describe("Felt & Banknote web components", () => {
         onLeave={vi.fn()}
       />,
     );
-
+    expect(screen.getByText("How to Play")).toBeTruthy();
     expect(screen.getByTestId("room-code").textContent).toBe("FELT");
+    expect(
+      /\p{Extended_Pictographic}|[\u2600-\u27BF]/u.test(
+        container.textContent ?? "",
+      ),
+    ).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Start Match" }));
     expect(onStartMatch).toHaveBeenCalledOnce();
   });
 
-  it("renders Deed focal card with price, neighborhood pill, pair hint, economy payout, and Pass/Loan actions", () => {
-    const onPassTurn = vi.fn();
-    const onOpenLoanSheet = vi.fn();
+  it("renders private Asset card with $5k Inspect button, Hidden Gem stamp, and neighborhood pair hint", () => {
+    const onInspectDeed = vi.fn();
     const snapshotWithPair: RoomSnapshot = {
       ...baseSnapshot,
       players: baseSnapshot.players.map((p) =>
@@ -165,79 +213,91 @@ describe("Felt & Banknote web components", () => {
                   kind: "RENTAL",
                   neighborhood: "MIDTOWN",
                   cost: 50_000,
-                  payouts: { BOOM: 10_000, STEADY: 8_000, CRUNCH: 7_000 },
-                  auctionStartPrice: 30_000,
+                  payouts: { BOOM: 7_000, STEADY: 5_000, RECESSION: 3_000 },
+                  auctionStartPrice: 25_000,
                 },
               ],
             }
           : p,
       ),
     };
-    render(
-      <FocalCard
-        snapshot={snapshotWithPair}
-        nowMs={1_700_000_000_000}
-        selectedDipShares={1}
-        onSelectDipShares={vi.fn()}
-        selectedNeighborhood="DOWNTOWN"
-        onSelectNeighborhood={vi.fn()}
-        selectedBuyoutTarget={null}
-        onSelectBuyoutTarget={vi.fn()}
-        onFundLoan={vi.fn()}
-        onOpenLoanSheet={onOpenLoanSheet}
-        onPassTurn={onPassTurn}
-        onLeave={vi.fn()}
-      />,
-    );
-
+    const { rerender } = renderFocal(snapshotWithPair, { onInspectDeed });
     expect(screen.getByText("Elm Street Duplex")).toBeTruthy();
-    expect(screen.getByText("Midtown")).toBeTruthy();
     expect(
-      screen.getByText("Completes your Midtown pair (+$3k/deed/rd)"),
+      screen.getByText("Completes your Midtown pair (+$2k/asset/rd)"),
     ).toBeTruthy();
-    expect(screen.getByText("$40k")).toBeTruthy();
-    expect(screen.getByText("+$7k")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
-    expect(onPassTurn).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "Loan" }));
-    expect(onOpenLoanSheet).toHaveBeenCalledOnce();
-  });
+    fireEvent.click(screen.getByTestId("inspect-btn"));
+    expect(onInspectDeed).toHaveBeenCalledOnce();
 
-  it("renders Table Log sheet newest-first and Event cards cleanly", () => {
-    const eventSnap: RoomSnapshot = {
-      ...baseSnapshot,
-      focalCard: {
-        cardKind: "EVENT",
-        instanceId: "evt-street-fair-1",
-        eventId: "evt-street-fair",
-        headline: "Street Festival",
-        categoryLabel: "Table Windfall",
-        description:
-          "Every player collects +$6k per Business Deed owned right now.",
-        interactive: false,
-      },
-    };
-    render(
+    rerender(
       <FocalCard
-        snapshot={eventSnap}
+        snapshot={{ ...snapshotWithPair, myInspectedCondition: "GEM" }}
         nowMs={1_700_000_000_000}
         selectedDipShares={1}
         onSelectDipShares={vi.fn()}
         selectedNeighborhood="DOWNTOWN"
         onSelectNeighborhood={vi.fn()}
+        selectedRenovationDeedId={null}
+        onSelectRenovationDeedId={vi.fn()}
         selectedBuyoutTarget={null}
         onSelectBuyoutTarget={vi.fn()}
+        sealedBidAmount={20_000}
+        onChangeSealedBid={vi.fn()}
+        onSelectGoal={vi.fn()}
+        onInspectDeed={vi.fn()}
         onFundLoan={vi.fn()}
         onOpenLoanSheet={vi.fn()}
-        onPassTurn={vi.fn()}
         onLeave={vi.fn()}
       />,
     );
-    expect(screen.getByText("Street Festival")).toBeTruthy();
-    expect(screen.getByText("Table Windfall")).toBeTruthy();
+    expect(screen.getByTestId("inspect-result").textContent).toContain(
+      "Hidden Gem",
+    );
+  });
 
-    cleanup();
-    render(
+  it("renders rival private-turn status card without leaking asset name", () => {
+    renderFocal({
+      ...baseSnapshot,
+      myPlayerId: "p2",
+      myPrivateDeed: null,
+      activePlayerId: "p1",
+    });
+    expect(
+      screen.getByText("Alice is reviewing a Midtown Rental…"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Elm Street Duplex")).toBeNull();
+  });
+
+  it("renders GOAL_SELECT card and lets player pick 1 of 2 goals", () => {
+    const onSelectGoal = vi.fn();
+    renderFocal(
+      {
+        ...baseSnapshot,
+        phase: "GOAL_SELECT",
+        mySecretGoal: null,
+        myOfferedGoals: [
+          {
+            id: "district-mogul",
+            title: "District Mogul",
+            description: "Own strictly more Assets in any Neighborhood",
+            bonusAmount: 40_000,
+          },
+          {
+            id: "cash-king",
+            title: "Cash King",
+            description: "Most liquid Cash and $0 debt",
+            bonusAmount: 40_000,
+          },
+        ],
+      },
+      { onSelectGoal },
+    );
+    fireEvent.click(screen.getByTestId("goal-option-cash-king"));
+    expect(onSelectGoal).toHaveBeenCalledWith("cash-king");
+  });
+
+  it("renders grouped Table Log, Table cash tiers (hiding rival cash), and Rules sheet", () => {
+    const { rerender } = render(
       <SheetDrawer
         sheet="log"
         snapshot={baseSnapshot}
@@ -245,105 +305,11 @@ describe("Felt & Banknote web components", () => {
         onTradeIndex={vi.fn()}
         onSellDeed={vi.fn()}
         onRequestLoan={vi.fn()}
+        onHostForceAdvance={vi.fn()}
       />,
     );
-    expect(screen.getByRole("dialog", { name: "Table Log" })).toBeTruthy();
-    expect(screen.getByText("Bob passed on Downtown Studio")).toBeTruthy();
-    expect(
-      screen.getByText("Match started (3 players, 12 rounds)"),
-    ).toBeTruthy();
-  });
-
-  it("renders Hand drawer with multi-share Index stepper, Escape dismissal, and 1-tap loan presets", () => {
-    const onTradeIndex = vi.fn();
-    const onRequestLoan = vi.fn();
-    const onClose = vi.fn();
-
-    render(
-      <SheetDrawer
-        sheet="hand"
-        snapshot={baseSnapshot}
-        onClose={onClose}
-        onTradeIndex={onTradeIndex}
-        onSellDeed={vi.fn()}
-        onRequestLoan={onRequestLoan}
-      />,
-    );
-
-    // Starts at 1 with decrease disabled
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "Decrease shares",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
-
-    // Step up to 3 shares (Sell disabled since player only owns 1 share)
-    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
-    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
-    expect(screen.getByTestId("index-qty").textContent).toBe("3");
-    expect(
-      (screen.getByRole("button", { name: /Sell 3/ }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: /Buy 3/ }));
-    expect(onTradeIndex).toHaveBeenCalledWith(3);
-    expect(screen.getByTestId("index-qty").textContent).toBe("1");
-
-    // Escape closes even when focus is on window/document
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(onClose).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: /\$25k/ }));
-    expect(onRequestLoan).toHaveBeenCalledWith(25_000);
-    expect(onClose).toHaveBeenCalledTimes(2);
-  });
-
-  it("resets Index stepper when switching sheets and steps relative to clampedQty after maxQty shrinks", () => {
-    const { rerender } = render(
-      <SheetDrawer
-        sheet="hand"
-        snapshot={baseSnapshot}
-        onClose={vi.fn()}
-        onTradeIndex={vi.fn()}
-        onSellDeed={vi.fn()}
-        onRequestLoan={vi.fn()}
-      />,
-    );
-
-    // Increase to 4 (maxQty = 5 with cash 50_000 and indexPrice 10_000)
-    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
-    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
-    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
-    expect(screen.getByTestId("index-qty").textContent).toBe("4");
-
-    // Shrink maxQty to 2 (cash 20_000, indexShares 1) -> clampedQty shows 2
-    const shrunkSnapshot: RoomSnapshot = {
-      ...baseSnapshot,
-      players: baseSnapshot.players.map((p) =>
-        p.id === "p1" ? { ...p, cash: 20_000, indexShares: 1 } : p,
-      ),
-    };
-    rerender(
-      <SheetDrawer
-        sheet="hand"
-        snapshot={shrunkSnapshot}
-        onClose={vi.fn()}
-        onTradeIndex={vi.fn()}
-        onSellDeed={vi.fn()}
-        onRequestLoan={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("index-qty").textContent).toBe("2");
-
-    // Stepping down decrements from clampedQty (2 -> 1), not stale tradeQty (4 -> 3)
-    fireEvent.click(screen.getByRole("button", { name: "Decrease shares" }));
-    expect(screen.getByTestId("index-qty").textContent).toBe("1");
-
-    // Step back up to 2, switch sheet away and back -> resets to 1 even after cash recovers
-    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
-    expect(screen.getByTestId("index-qty").textContent).toBe("2");
+    expect(screen.getByText("— Round 2 —")).toBeTruthy();
+    expect(screen.getByText("— Round 1 —")).toBeTruthy();
 
     rerender(
       <SheetDrawer
@@ -353,6 +319,71 @@ describe("Felt & Banknote web components", () => {
         onTradeIndex={vi.fn()}
         onSellDeed={vi.fn()}
         onRequestLoan={vi.fn()}
+        onHostForceAdvance={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Cash $40k · 0 assets · 1 sh")).toBeTruthy();
+    expect(screen.getAllByText("Low").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("High").length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByRole("button", { name: "Skip Active Turn" }),
+    ).toBeTruthy();
+
+    rerender(
+      <SheetDrawer
+        sheet="rules"
+        snapshot={baseSnapshot}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+        onHostForceAdvance={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("The 6 Secret Goals (+$40k)")).toBeTruthy();
+  });
+
+  it("resets Index stepper when switching sheets and steps relative to clampedQty", () => {
+    const { rerender } = render(
+      <SheetDrawer
+        sheet="hand"
+        snapshot={baseSnapshot}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+        onHostForceAdvance={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    fireEvent.click(screen.getByRole("button", { name: "Increase shares" }));
+    expect(screen.getByTestId("index-qty").textContent).toBe("4");
+
+    rerender(
+      <SheetDrawer
+        sheet="hand"
+        snapshot={{ ...baseSnapshot, myCash: 20_000 }}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+        onHostForceAdvance={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("index-qty").textContent).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "Decrease shares" }));
+    expect(screen.getByTestId("index-qty").textContent).toBe("1");
+
+    rerender(
+      <SheetDrawer
+        sheet="table"
+        snapshot={baseSnapshot}
+        onClose={vi.fn()}
+        onTradeIndex={vi.fn()}
+        onSellDeed={vi.fn()}
+        onRequestLoan={vi.fn()}
+        onHostForceAdvance={vi.fn()}
       />,
     );
     rerender(
@@ -363,6 +394,7 @@ describe("Felt & Banknote web components", () => {
         onTradeIndex={vi.fn()}
         onSellDeed={vi.fn()}
         onRequestLoan={vi.fn()}
+        onHostForceAdvance={vi.fn()}
       />,
     );
     expect(screen.getByTestId("index-qty").textContent).toBe("1");
@@ -390,13 +422,11 @@ describe("Felt & Banknote web components", () => {
     function Crasher(): never {
       throw new Error("boom");
     }
-
     render(
       <ErrorBoundary>
         <Crasher />
       </ErrorBoundary>,
     );
-
     expect(screen.getByText("Something went wrong")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reset Saved Room" }));
     expect(window.localStorage.getItem("interests.v2.session")).toBeNull();

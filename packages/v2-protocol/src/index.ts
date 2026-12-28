@@ -1,37 +1,53 @@
 import type {
+  CashTier,
+  DeedCondition,
   DeedInstance,
   EconomyState,
+  EventCardInstance,
   LoanPrincipal,
   SecretGoalDefinition,
   SecretGoalId,
-  TableCard,
 } from "@interests/v2-rules";
 import { FLASH_DIP_MAX_SHARES } from "@interests/v2-rules";
 import { z } from "zod";
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export const GAME_PHASES = [
   "LOBBY",
+  "GOAL_SELECT",
   "TURN",
   "AUCTION",
   "BUYOUT",
+  "REVEAL",
   "ROUND_SLIP",
   "FINISHED",
 ] as const;
 export type GamePhase = (typeof GAME_PHASES)[number];
 
-export const ECONOMY_STATE_SCHEMA = z.enum(["BOOM", "STEADY", "CRUNCH"]);
+export const TABLE_LOG_CATEGORIES = [
+  "ASSET",
+  "AUCTION",
+  "LOAN",
+  "EVENT",
+  "INSPECT",
+  "ROUND",
+] as const;
+export type TableLogCategory = (typeof TABLE_LOG_CATEGORIES)[number];
+
+export const ECONOMY_STATE_SCHEMA = z.enum(["BOOM", "STEADY", "RECESSION"]);
 export const DEED_KIND_SCHEMA = z.enum(["RENTAL", "BUSINESS"]);
+export const DEED_CONDITION_SCHEMA = z.enum(["GEM", "STANDARD", "FLAWED"]);
+export const CASH_TIER_SCHEMA = z.enum(["LOW", "MID", "HIGH"]);
 export const NEIGHBORHOOD_SCHEMA = z.enum(["DOWNTOWN", "HARBOR", "MIDTOWN"]);
 export const EVENT_CARD_ID_SCHEMA = z.enum([
-  "evt-roof-repair",
+  "evt-tax-audit",
+  "evt-credit-squeeze",
   "evt-street-fair",
-  "evt-tax-refund",
-  "evt-market-rally",
-  "evt-debt-free",
-  "evt-flash-dip",
   "evt-district-grant",
+  "evt-surprise-bill",
+  "evt-renovation",
+  "evt-flash-dip",
   "evt-buyout-offer",
 ]);
 export const LOAN_PRINCIPAL_SCHEMA = z.union([
@@ -40,16 +56,23 @@ export const LOAN_PRINCIPAL_SCHEMA = z.union([
   z.literal(40_000),
 ]);
 export const SECRET_GOAL_ID_SCHEMA = z.enum([
-  "landlord",
-  "builder",
-  "index-investor",
-  "banker",
-  "cash-cushion",
-  "balanced-portfolio",
+  "district-mogul",
+  "cash-king",
+  "auction-shark",
+  "loan-shark",
+  "contrarian",
+  "empire-builder",
 ]);
 
 export const CLIENT_EVENT_SCHEMA = z.discriminatedUnion("type", [
   z.object({ type: z.literal("START_MATCH") }).strict(),
+  z
+    .object({
+      type: z.literal("SELECT_GOAL"),
+      goalId: SECRET_GOAL_ID_SCHEMA,
+    })
+    .strict(),
+  z.object({ type: z.literal("INSPECT_DEED") }).strict(),
   z.object({ type: z.literal("BUY_DEED") }).strict(),
   z.object({ type: z.literal("SEND_TO_AUCTION") }).strict(),
   z.object({ type: z.literal("PASS_TURN") }).strict(),
@@ -64,6 +87,18 @@ export const CLIENT_EVENT_SCHEMA = z.discriminatedUnion("type", [
     .object({
       type: z.literal("RESOLVE_DISTRICT_GRANT"),
       neighborhood: NEIGHBORHOOD_SCHEMA,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("RESOLVE_SURPRISE_BILL"),
+      decision: z.enum(["PAY", "FREEZE"]),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("RESOLVE_RENOVATION"),
+      deedId: z.string().min(1).nullable(),
     })
     .strict(),
   z
@@ -97,7 +132,19 @@ export const CLIENT_EVENT_SCHEMA = z.discriminatedUnion("type", [
       deedId: z.string().min(1),
     })
     .strict(),
-  z.object({ type: z.literal("PLACE_BID") }).strict(),
+  z
+    .object({
+      type: z.literal("SUBMIT_SEALED_BID"),
+      amount: z
+        .number()
+        .int()
+        .refine((n) => n > 0 && Number.isSafeInteger(n), {
+          message: "amount must be a positive safe integer or null",
+        })
+        .nullable(),
+    })
+    .strict(),
+  z.object({ type: z.literal("DISMISS_REVEAL") }).strict(),
   z
     .object({
       type: z.literal("REQUEST_LOAN"),
@@ -111,6 +158,7 @@ export const CLIENT_EVENT_SCHEMA = z.discriminatedUnion("type", [
     })
     .strict(),
   z.object({ type: z.literal("READY_NEXT_ROUND") }).strict(),
+  z.object({ type: z.literal("HOST_FORCE_ADVANCE") }).strict(),
 ]);
 
 export type ClientEvent = z.infer<typeof CLIENT_EVENT_SCHEMA>;
@@ -130,12 +178,16 @@ export const ERROR_CODES = [
   "NOT_DEED_CARD",
   "NOT_EVENT_CARD",
   "INVALID_EVENT_CHOICE",
+  "INVALID_GOAL_CHOICE",
+  "ALREADY_INSPECTED",
+  "DEED_ALREADY_GEM",
   "INSUFFICIENT_FUNDS",
   "INSUFFICIENT_SHARES",
   "ALREADY_TRADED_INDEX",
   "DEED_NOT_OWNED",
   "SELLER_CANNOT_BID",
-  "ALREADY_HIGH_BIDDER",
+  "ALREADY_SUBMITTED_BID",
+  "INVALID_BID_AMOUNT",
   "AUCTION_EXPIRED",
   "BUYOUT_EXPIRED",
   "NOT_BUYOUT_TARGET",
@@ -153,6 +205,7 @@ export type ErrorCode = (typeof ERROR_CODES)[number];
 export interface TableLogEntry {
   readonly id: number;
   readonly round: number;
+  readonly category: TableLogCategory;
   readonly text: string;
 }
 
@@ -180,12 +233,10 @@ export interface OpenLoanRequestView {
 export interface ActiveAuctionView {
   readonly deed: DeedInstance;
   readonly sellerPlayerId: string;
-  readonly startingBid: number;
-  readonly currentBid: number | null;
-  readonly highBidderId: string | null;
-  readonly nextBid: number;
+  readonly minBid: number;
   readonly endsAtMs: number;
-  readonly bidCount: number;
+  /** IDs of eligible rivals who have locked in a bid or pass. Never exposes amounts until REVEAL. */
+  readonly lockedPlayerIds: readonly string[];
 }
 
 export interface ActiveBuyoutView {
@@ -194,6 +245,20 @@ export interface ActiveBuyoutView {
   readonly deed: DeedInstance;
   readonly offerPrice: number;
   readonly defenseCost: number;
+  readonly endsAtMs: number;
+}
+
+export interface RevealEntry {
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: "positive" | "negative" | "neutral";
+}
+
+export interface RevealSummary {
+  readonly kind: "AUCTION" | "EVENT" | "BUYOUT";
+  readonly headline: string;
+  readonly summary: string;
+  readonly entries: readonly RevealEntry[];
   readonly endsAtMs: number;
 }
 
@@ -208,8 +273,10 @@ export interface RoundSlipPlayerEntry {
   readonly salary: number;
   readonly rentalPayout: number;
   readonly businessPayout: number;
+  readonly conditionAdjustment: number;
   readonly neighborhoodBonus: number;
   readonly indexDividend: number;
+  readonly frozenDeedNames: readonly string[];
   readonly livingCost: number;
   readonly loansPaid: number;
   readonly loansReceived: number;
@@ -226,21 +293,22 @@ export interface RoundSlipSummary {
   readonly economy: EconomyState;
   readonly indexPrice: number;
   readonly indexDividend: number;
-  readonly entries: readonly RoundSlipPlayerEntry[];
 }
 
 export interface PublicPlayerView {
   readonly id: string;
   readonly name: string;
-  readonly cash: number;
+  /** Public liquidity bracket; exact cash is never exposed to rivals prior to FINISHED. */
+  readonly cashTier: CashTier;
   readonly deeds: readonly DeedInstance[];
+  readonly frozenDeedIds: readonly string[];
   readonly indexShares: number;
   readonly activeLoans: readonly ActiveLoanView[];
   readonly loansCollectedCount: number;
+  readonly auctionsWonCount: number;
   readonly defaultPenalties: number;
   readonly connected: boolean;
   readonly ready: boolean;
-  readonly netWorth: number;
   /** Revealed only when phase === "FINISHED", otherwise null. */
   readonly secretGoalId: SecretGoalId | null;
 }
@@ -273,14 +341,14 @@ export interface RoomSnapshot {
   readonly indexDividend: number;
   readonly hostPlayerId: string;
   readonly activePlayerId: string | null;
-  readonly focalCard: TableCard | null;
+  readonly publicFocalSummary: string | null;
+  readonly publicEventCard: EventCardInstance | null;
   readonly activeAuction: ActiveAuctionView | null;
   readonly activeBuyout: ActiveBuyoutView | null;
+  readonly lastReveal: RevealSummary | null;
   readonly openLoanRequest: OpenLoanRequestView | null;
   readonly lastRoundSlip: RoundSlipSummary | null;
   readonly recentLog: readonly TableLogEntry[];
-  readonly turnEndsAtMs: number | null;
-  readonly roundSlipEndsAtMs: number | null;
   readonly deckRemaining: number;
   readonly discardCount: number;
   readonly hasTradedIndexThisTurn: boolean;
@@ -288,7 +356,18 @@ export interface RoomSnapshot {
   readonly standings: readonly PlayerStanding[] | null;
   readonly winnerIds: readonly string[] | null;
   readonly myPlayerId: string | null;
+  readonly myCash: number;
+  readonly myNetWorth: number;
+  readonly myOfferedGoals: readonly SecretGoalDefinition[] | null;
   readonly mySecretGoal: SecretGoalDefinition | null;
+  readonly myPrivateDeed: DeedInstance | null;
+  readonly myInspectedCondition: DeedCondition | null;
+  readonly myDeedConditions: Readonly<Record<string, DeedCondition>>;
+  readonly myRoundSlip: RoundSlipPlayerEntry | null;
+  readonly myAuctionSubmission: {
+    readonly submitted: true;
+    readonly amount: number | null;
+  } | null;
 }
 
 export const CREATE_ROOM_REQUEST_SCHEMA = z

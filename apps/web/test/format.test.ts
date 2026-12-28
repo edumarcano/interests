@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatCashTier,
+  formatConditionLabel,
   formatCountdownSeconds,
   formatEconomyLabel,
   formatMoney,
@@ -17,12 +19,18 @@ describe("web formatters", () => {
     expect(formatSignedMoney(0)).toBe("$0");
   });
 
-  it("formats countdown seconds and economy labels", () => {
+  it("formats countdown seconds, economy labels, cash tiers, and asset conditions", () => {
     expect(formatCountdownSeconds(10_500, 10_000)).toBe(1);
     expect(formatCountdownSeconds(9_000, 10_000)).toBe(0);
     expect(formatCountdownSeconds(null, 10_000)).toBe(0);
     expect(formatEconomyLabel("BOOM")).toBe("Boom");
     expect(formatEconomyLabel("STEADY")).toBe("Steady");
-    expect(formatEconomyLabel("CRUNCH")).toBe("Crunch");
+    expect(formatEconomyLabel("RECESSION")).toBe("Recession");
+    expect(formatCashTier("LOW")).toBe("Low");
+    expect(formatCashTier("MID")).toBe("Mid");
+    expect(formatCashTier("HIGH")).toBe("High");
+    expect(formatConditionLabel("GEM")).toBe("Hidden Gem");
+    expect(formatConditionLabel("STANDARD")).toBe("Standard");
+    expect(formatConditionLabel("FLAWED")).toBe("Flawed");
   });
 });

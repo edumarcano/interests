@@ -2,6 +2,7 @@ import type { RoomSnapshot } from "@interests/v2-protocol";
 import { MAX_PLAYERS, MIN_PLAYERS } from "@interests/v2-rules";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
+import { HostMarkIcon, SoundOffIcon, SoundOnIcon } from "./Icons";
 
 interface EntryViewProps {
   initialRoomCode: string;
@@ -188,7 +189,7 @@ export function LobbyRoomView({
             aria-pressed={muted}
             onClick={onToggleMute}
           >
-            {muted ? "🔇" : "🔔"}
+            {muted ? <SoundOffIcon /> : <SoundOnIcon />}
           </button>
         </div>
       </header>
@@ -204,7 +205,7 @@ export function LobbyRoomView({
             </div>
           </div>
 
-          <div className="btn-row-3" style={{ gridTemplateColumns: "1fr 1fr" }}>
+          <div className="btn-row-2">
             <button
               type="button"
               className="inline-btn"
@@ -227,12 +228,12 @@ export function LobbyRoomView({
 
           {showQr && (
             <div className="qr-box">
-              <QRCodeSVG value={inviteUrl} size={132} />
+              <QRCodeSVG value={inviteUrl} size={120} />
             </div>
           )}
 
           <div>
-            <div className="stat-label" style={{ marginBottom: 6 }}>
+            <div className="stat-label" style={{ marginBottom: 5 }}>
               Players ({playerCount}/{MAX_PLAYERS})
             </div>
             <div className="seat-chips">
@@ -246,7 +247,9 @@ export function LobbyRoomView({
                     aria-hidden="true"
                   />
                   {player.name}
-                  {player.id === snapshot.hostPlayerId ? " ★" : ""}
+                  {player.id === snapshot.hostPlayerId && (
+                    <HostMarkIcon size={10} className="host-mark" />
+                  )}
                 </span>
               ))}
             </div>
@@ -266,11 +269,21 @@ export function LobbyRoomView({
           ) : (
             <div
               className="card-meta"
-              style={{ textAlign: "center", padding: "6px 0" }}
+              style={{ textAlign: "center", padding: "4px 0" }}
             >
               Waiting for host to start…
             </div>
           )}
+        </section>
+
+        <section className="ivory-card how-to-play-card">
+          <div className="stat-label">How to Play</div>
+          <ol className="how-to-list">
+            <li>Pick 1 of 2 Secret Goals (+$40k)</li>
+            <li>Peek &amp; Inspect ($5k) Assets privately</li>
+            <li>Buy or Sealed Auction (+20% Broker Cut)</li>
+            <li>Survive the Recession (−$4k/Business)</li>
+          </ol>
         </section>
       </main>
     </>

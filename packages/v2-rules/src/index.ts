@@ -1,28 +1,32 @@
-export type EconomyState = "BOOM" | "STEADY" | "CRUNCH";
+export type EconomyState = "BOOM" | "STEADY" | "RECESSION";
 
 export type DeedKind = "RENTAL" | "BUSINESS";
+
+export type DeedCondition = "GEM" | "STANDARD" | "FLAWED";
+
+export type CashTier = "LOW" | "MID" | "HIGH";
 
 export type Neighborhood = "DOWNTOWN" | "HARBOR" | "MIDTOWN";
 
 export type EventCardId =
-  | "evt-roof-repair"
+  | "evt-tax-audit"
+  | "evt-credit-squeeze"
   | "evt-street-fair"
-  | "evt-tax-refund"
-  | "evt-market-rally"
-  | "evt-debt-free"
-  | "evt-flash-dip"
   | "evt-district-grant"
+  | "evt-surprise-bill"
+  | "evt-renovation"
+  | "evt-flash-dip"
   | "evt-buyout-offer";
 
 export type LoanPrincipal = 15_000 | 25_000 | 40_000;
 
 export type SecretGoalId =
-  | "landlord"
-  | "builder"
-  | "index-investor"
-  | "banker"
-  | "cash-cushion"
-  | "balanced-portfolio";
+  | "district-mogul"
+  | "cash-king"
+  | "auction-shark"
+  | "loan-shark"
+  | "contrarian"
+  | "empire-builder";
 
 export interface EconomyConfig {
   readonly id: EconomyState;
@@ -31,6 +35,7 @@ export interface EconomyConfig {
   readonly businessDelta: number;
   readonly indexPrice: number;
   readonly indexDividend: number;
+  readonly voluntarySalePct: number;
 }
 
 export interface DeedTemplate {
@@ -91,15 +96,19 @@ export interface SecretGoalMetrics {
   readonly businessCount: number;
   readonly indexShares: number;
   readonly loansCollectedCount: number;
+  readonly auctionsWonCount: number;
   readonly cash: number;
+  readonly maxRivalCash: number;
   readonly unpaidDebt: number;
+  readonly neighborhoodCounts: Readonly<Record<Neighborhood, number>>;
+  readonly maxRivalNeighborhoodCounts: Readonly<Record<Neighborhood, number>>;
 }
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 6;
 
-export const STARTING_CASH = 50_000;
-export const ROUND_SALARY = 15_000;
+export const STARTING_CASH = 40_000;
+export const ROUND_SALARY = 10_000;
 export const ROUND_LIVING_COST = 10_000;
 export const SECRET_GOAL_BONUS = 40_000;
 
@@ -118,17 +127,44 @@ export const NEIGHBORHOOD_LABELS: Readonly<Record<Neighborhood, string>> = {
 };
 
 export const NEIGHBORHOOD_SET_MIN_DEEDS = 2;
-export const NEIGHBORHOOD_BONUS_PER_DEED = 3_000;
+export const NEIGHBORHOOD_BONUS_PER_DEED = 2_000;
 
-export const AUCTION_START_PCT = 60;
-export const AUCTION_BID_INCREMENT = 5_000;
-export const AUCTION_DURATION_MS = 15_000;
-export const AUCTION_ANTI_SNIPE_WINDOW_MS = 3_000;
-export const BUYOUT_DURATION_MS = 15_000;
-export const ROUND_SLIP_DURATION_MS = 10_000;
-export const TURN_AFK_TIMEOUT_MS = 45_000;
+export const INSPECT_COST = 5_000;
 
-export const VOLUNTARY_DEED_SALE_PCT = 80;
+export const DEED_CONDITIONS: readonly DeedCondition[] = [
+  "GEM",
+  "STANDARD",
+  "FLAWED",
+];
+
+export const DEED_CONDITION_LABELS: Readonly<Record<DeedCondition, string>> = {
+  GEM: "Hidden Gem",
+  STANDARD: "Standard",
+  FLAWED: "Flawed",
+};
+
+export const DEED_CONDITION_MODIFIERS: Readonly<Record<DeedCondition, number>> =
+  {
+    GEM: 3_000,
+    STANDARD: 0,
+    FLAWED: -3_000,
+  };
+
+export const CASH_TIER_LOW_LIMIT = 20_000;
+export const CASH_TIER_HIGH_THRESHOLD = 60_000;
+
+export const CASH_TIER_LABELS: Readonly<Record<CashTier, string>> = {
+  LOW: "Low",
+  MID: "Mid",
+  HIGH: "High",
+};
+
+export const AUCTION_START_PCT = 50;
+export const BROKER_CUT_PCT = 20;
+export const AUCTION_DURATION_MS = 20_000;
+export const BUYOUT_DURATION_MS = 20_000;
+export const REVEAL_DURATION_MS = 4_000;
+
 export const FORCED_DEED_SALE_PCT = 70;
 
 export const LOAN_PRESETS: readonly LoanPrincipal[] = [15_000, 25_000, 40_000];
@@ -137,23 +173,25 @@ export const LOAN_TERM_ROUNDS = 3;
 export const MAX_ACTIVE_BORROWED_LOANS = 2;
 export const LOAN_DEFAULT_PENALTY = 10_000;
 
-export const ROOF_REPAIR_PER_RENTAL = 4_000;
-export const STREET_FAIR_PER_BUSINESS = 6_000;
-export const TAX_REFUND_AMOUNT = 12_000;
-export const MARKET_RALLY_PER_SHARE = 3_000;
-export const DEBT_FREE_BONUS = 8_000;
+export const PROPERTY_TAX_PER_ASSET = 3_000;
+export const CREDIT_TIGHTENING_FEE = 5_000;
+export const CREDIT_TIGHTENING_DEBT_FREE_BONUS = 4_000;
+export const STREET_FAIR_PER_BUSINESS = 5_000;
+export const DISTRICT_GRANT_PER_DEED = 4_000;
+export const SURPRISE_BILL_COST = 8_000;
+export const RENOVATION_COST = 10_000;
+export const RENOVATION_SKIP_BONUS = 4_000;
 export const FLASH_DIP_PRICE = 6_000;
 export const FLASH_DIP_MAX_SHARES = 3;
-export const DISTRICT_GRANT_PER_DEED = 5_000;
 export const BUYOUT_PREMIUM = 10_000;
 export const BUYOUT_DEFENSE_COST = 10_000;
-export const BUYOUT_FINDERS_FEE = 10_000;
+export const BUYOUT_FINDERS_FEE = 8_000;
 export const TABLE_LOG_MAX_ENTRIES = 25;
 
 export const ECONOMY_STATES: readonly EconomyState[] = [
   "BOOM",
   "STEADY",
-  "CRUNCH",
+  "RECESSION",
 ];
 
 export const ECONOMY_MIN_DURATION_ROUNDS = 2;
@@ -164,9 +202,10 @@ export const ECONOMY_CONFIG: Readonly<Record<EconomyState, EconomyConfig>> = {
     id: "BOOM",
     label: "Boom",
     rentalDelta: 2_000,
-    businessDelta: 5_000,
+    businessDelta: 4_000,
     indexPrice: 13_000,
     indexDividend: 1_000,
+    voluntarySalePct: 100,
   },
   STEADY: {
     id: "STEADY",
@@ -175,14 +214,16 @@ export const ECONOMY_CONFIG: Readonly<Record<EconomyState, EconomyConfig>> = {
     businessDelta: 0,
     indexPrice: 10_000,
     indexDividend: 1_000,
+    voluntarySalePct: 80,
   },
-  CRUNCH: {
-    id: "CRUNCH",
-    label: "Crunch",
-    rentalDelta: -1_000,
-    businessDelta: -6_000,
+  RECESSION: {
+    id: "RECESSION",
+    label: "Recession",
+    rentalDelta: -2_000,
+    businessDelta: -4_000,
     indexPrice: 7_000,
     indexDividend: 0,
+    voluntarySalePct: 70,
   },
 };
 
@@ -195,12 +236,58 @@ export function getMaxRoundsForPlayerCount(playerCount: number): number {
   return playerCount <= 4 ? 12 : 10;
 }
 
+export function getCashTier(cash: number): CashTier {
+  if (cash < CASH_TIER_LOW_LIMIT) return "LOW";
+  if (cash < CASH_TIER_HIGH_THRESHOLD) return "MID";
+  return "HIGH";
+}
+
 export function getDeedPercentagePrice(cost: number, percent: number): number {
   return Math.round((cost * percent) / 100);
 }
 
+export function getMinSealedBid(cost: number): number {
+  return Math.ceil((cost * AUCTION_START_PCT) / 100 / 1_000) * 1_000;
+}
+
+export function getBrokerCut(winningBid: number): number {
+  return Math.round((winningBid * BROKER_CUT_PCT) / 100 / 1_000) * 1_000;
+}
+
+export function getVoluntaryDeedSalePct(economy: EconomyState): number {
+  return ECONOMY_CONFIG[economy].voluntarySalePct;
+}
+
+export function getVoluntaryDeedSalePrice(
+  cost: number,
+  economy: EconomyState,
+): number {
+  return getDeedPercentagePrice(cost, getVoluntaryDeedSalePct(economy));
+}
+
 export function getLoanTotalDue(principal: LoanPrincipal): number {
   return principal + Math.round((principal * LOAN_FEE_PCT) / 100);
+}
+
+export function getUpgradeCondition(
+  condition: DeedCondition,
+): DeedCondition | null {
+  switch (condition) {
+    case "FLAWED":
+      return "STANDARD";
+    case "STANDARD":
+      return "GEM";
+    case "GEM":
+      return null;
+  }
+}
+
+export function getEffectiveDeedPayout(
+  deed: Pick<DeedInstance, "payouts">,
+  economy: EconomyState,
+  condition: DeedCondition = "STANDARD",
+): number {
+  return deed.payouts[economy] + DEED_CONDITION_MODIFIERS[condition];
 }
 
 export function getNeighborhoodCounts(
@@ -239,10 +326,18 @@ function makeDeedTemplate(
   cost: number,
   steadyPayout: number,
 ): DeedTemplate {
-  const rentalOrBizDelta = (economy: EconomyState): number =>
+  const payouts: Record<EconomyState, number> =
     kind === "RENTAL"
-      ? ECONOMY_CONFIG[economy].rentalDelta
-      : ECONOMY_CONFIG[economy].businessDelta;
+      ? {
+          BOOM: steadyPayout + ECONOMY_CONFIG.BOOM.rentalDelta,
+          STEADY: steadyPayout,
+          RECESSION: steadyPayout + ECONOMY_CONFIG.RECESSION.rentalDelta,
+        }
+      : {
+          BOOM: steadyPayout + ECONOMY_CONFIG.BOOM.businessDelta,
+          STEADY: steadyPayout,
+          RECESSION: ECONOMY_CONFIG.RECESSION.businessDelta,
+        };
   return {
     id,
     name,
@@ -250,24 +345,20 @@ function makeDeedTemplate(
     neighborhood,
     cost,
     steadyPayout,
-    payouts: {
-      BOOM: steadyPayout + rentalOrBizDelta("BOOM"),
-      STEADY: steadyPayout,
-      CRUNCH: steadyPayout + rentalOrBizDelta("CRUNCH"),
-    },
-    auctionStartPrice: getDeedPercentagePrice(cost, AUCTION_START_PCT),
+    payouts,
+    auctionStartPrice: getMinSealedBid(cost),
   };
 }
 
 export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
-  // Rental Deeds (8 cards — steady cash flow, Crunch resilient)
+  // Rentals (8 cards — steady cash flow, Recession shelter)
   makeDeedTemplate(
     "rent-studio",
     "Downtown Studio",
     "RENTAL",
     "DOWNTOWN",
     35_000,
-    6_000,
+    4_000,
   ),
   makeDeedTemplate(
     "rent-duplex",
@@ -275,7 +366,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "RENTAL",
     "MIDTOWN",
     40_000,
-    7_000,
+    4_000,
   ),
   makeDeedTemplate(
     "rent-cottage",
@@ -283,7 +374,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "RENTAL",
     "HARBOR",
     40_000,
-    7_000,
+    4_000,
   ),
   makeDeedTemplate(
     "rent-townhome",
@@ -291,7 +382,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "RENTAL",
     "DOWNTOWN",
     45_000,
-    7_000,
+    5_000,
   ),
   makeDeedTemplate(
     "rent-garage",
@@ -299,7 +390,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "RENTAL",
     "HARBOR",
     45_000,
-    8_000,
+    5_000,
   ),
   makeDeedTemplate(
     "rent-triplex",
@@ -307,7 +398,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "RENTAL",
     "MIDTOWN",
     50_000,
-    8_000,
+    5_000,
   ),
   makeDeedTemplate(
     "rent-loft",
@@ -315,7 +406,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "RENTAL",
     "DOWNTOWN",
     50_000,
-    9_000,
+    6_000,
   ),
   makeDeedTemplate(
     "rent-quad",
@@ -323,17 +414,17 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "RENTAL",
     "HARBOR",
     55_000,
-    9_000,
+    6_000,
   ),
 
-  // Business Deeds (8 cards — high Boom upside, Crunch risk)
+  // Businesses (8 cards — high Boom upside, flat -$4k Recession loss)
   makeDeedTemplate(
     "biz-coffee",
     "Corner Roastery",
     "BUSINESS",
     "DOWNTOWN",
     45_000,
-    10_000,
+    7_000,
   ),
   makeDeedTemplate(
     "biz-laundro",
@@ -341,7 +432,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "BUSINESS",
     "MIDTOWN",
     50_000,
-    10_000,
+    7_000,
   ),
   makeDeedTemplate(
     "biz-bakery",
@@ -349,7 +440,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "BUSINESS",
     "MIDTOWN",
     50_000,
-    11_000,
+    8_000,
   ),
   makeDeedTemplate(
     "biz-gym",
@@ -357,7 +448,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "BUSINESS",
     "MIDTOWN",
     55_000,
-    11_000,
+    8_000,
   ),
   makeDeedTemplate(
     "biz-bistro",
@@ -365,7 +456,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "BUSINESS",
     "DOWNTOWN",
     60_000,
-    12_000,
+    9_000,
   ),
   makeDeedTemplate(
     "biz-auto",
@@ -373,7 +464,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "BUSINESS",
     "HARBOR",
     65_000,
-    12_000,
+    9_000,
   ),
   makeDeedTemplate(
     "biz-hotel",
@@ -381,7 +472,7 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "BUSINESS",
     "DOWNTOWN",
     70_000,
-    13_000,
+    10_000,
   ),
   makeDeedTemplate(
     "biz-logistics",
@@ -389,64 +480,64 @@ export const STARTER_DEED_TEMPLATES: readonly DeedTemplate[] = [
     "BUSINESS",
     "HARBOR",
     75_000,
-    14_000,
+    10_000,
   ),
 ];
 
 export const EVENT_CARD_TEMPLATES: readonly EventCardTemplate[] = [
   {
-    id: "evt-roof-repair",
-    headline: "Roof & Plumbing Bill",
-    categoryLabel: "Table Shock",
+    id: "evt-tax-audit",
+    headline: "Property Tax Bill",
+    categoryLabel: "Table Pressure",
     description:
-      "Every player pays $4k per Rental Deed owned (uses cash, then auto-sells Index Shares if needed; never forces a deed sale).",
+      "Every player pays $3k per Asset owned (Rentals and Businesses; cash, then Index auto-sell).",
+    interactive: false,
+  },
+  {
+    id: "evt-credit-squeeze",
+    headline: "Credit Tightening",
+    categoryLabel: "Table Pressure",
+    description:
+      "Every player with an unpaid borrowed loan pays $5k now; debt-free players collect +$4k.",
     interactive: false,
   },
   {
     id: "evt-street-fair",
     headline: "Street Festival",
     categoryLabel: "Table Windfall",
-    description:
-      "Every player collects +$6k per Business Deed owned right now.",
+    description: "Every player collects +$5k per Business owned right now.",
     interactive: false,
-  },
-  {
-    id: "evt-tax-refund",
-    headline: "Small-Business Rebate",
-    categoryLabel: "Catch-Up",
-    description:
-      "The player(s) with the lowest liquid cash collect +$12k immediately.",
-    interactive: false,
-  },
-  {
-    id: "evt-market-rally",
-    headline: "Index Dividend Surprise",
-    categoryLabel: "Liquidity Reward",
-    description:
-      "Every player collects +$3k per Index Fund share they hold right now.",
-    interactive: false,
-  },
-  {
-    id: "evt-debt-free",
-    headline: "Clean Balance Sheet",
-    categoryLabel: "Discipline Bonus",
-    description: "Every player with $0 unpaid loans collects +$8k immediately.",
-    interactive: false,
-  },
-  {
-    id: "evt-flash-dip",
-    headline: "Flash Market Dip",
-    categoryLabel: "Active Choice",
-    description:
-      "Buy 1–3 Index Fund shares at $6k each right now, or skip to keep your cash.",
-    interactive: true,
   },
   {
     id: "evt-district-grant",
     headline: "Neighborhood Grant",
     categoryLabel: "Table Politics",
     description:
-      "Pick Downtown, Harbor, or Midtown; every player collects +$5k per deed they own in that Neighborhood.",
+      "Pick Downtown, Harbor, or Midtown; every player collects +$4k per Asset in that Neighborhood.",
+    interactive: true,
+  },
+  {
+    id: "evt-surprise-bill",
+    headline: "Surprise Bill",
+    categoryLabel: "Active Dilemma",
+    description:
+      "Pay $8k now, or freeze your highest-paying Asset on this round's Round Slip.",
+    interactive: true,
+  },
+  {
+    id: "evt-renovation",
+    headline: "Renovation Offer",
+    categoryLabel: "Active Choice",
+    description:
+      "Pay $10k to upgrade one owned Asset a condition tier (Flawed to Standard, or Standard to Hidden Gem), or skip for +$4k.",
+    interactive: true,
+  },
+  {
+    id: "evt-flash-dip",
+    headline: "Flash Market Dip",
+    categoryLabel: "Active Choice",
+    description:
+      "Buy 1 to 3 Index Fund shares at $6k each right now, or skip to keep your cash.",
     interactive: true,
   },
   {
@@ -454,7 +545,7 @@ export const EVENT_CARD_TEMPLATES: readonly EventCardTemplate[] = [
     headline: "Hostile Buyout",
     categoryLabel: "Rival Twist",
     description:
-      "Pick a rival's Deed and offer face cost + $10k. They have 15s to Accept & Sell or Defend for $10k. Skip for +$10k Finder's Fee.",
+      "Offer face cost + $10k for a rival's Asset. They have 20s to Accept & Sell or Defend for $10k. Skip for +$8k Finder's Fee.",
     interactive: true,
   },
 ];
@@ -462,51 +553,54 @@ export const EVENT_CARD_TEMPLATES: readonly EventCardTemplate[] = [
 export const SECRET_GOALS: Readonly<
   Record<SecretGoalId, SecretGoalDefinition>
 > = {
-  landlord: {
-    id: "landlord",
-    title: "Landlord",
-    description: "Own at least 3 Rental Deeds",
+  "district-mogul": {
+    id: "district-mogul",
+    title: "District Mogul",
+    description:
+      "Own strictly more Assets in any single Neighborhood than every other player",
     bonusAmount: SECRET_GOAL_BONUS,
   },
-  builder: {
-    id: "builder",
-    title: "Builder",
-    description: "Own at least 2 Business Deeds",
+  "cash-king": {
+    id: "cash-king",
+    title: "Cash King",
+    description:
+      "Finish with strictly more liquid Cash than every other player and $0 unpaid debt",
     bonusAmount: SECRET_GOAL_BONUS,
   },
-  "index-investor": {
-    id: "index-investor",
-    title: "Index Investor",
-    description: "Hold at least 6 Index Fund shares",
+  "auction-shark": {
+    id: "auction-shark",
+    title: "Auction Shark",
+    description: "Win at least 3 Sealed-Bid Auctions during the match",
     bonusAmount: SECRET_GOAL_BONUS,
   },
-  banker: {
-    id: "banker",
-    title: "Banker",
-    description: "Fund and collect on at least 2 player loans",
+  "loan-shark": {
+    id: "loan-shark",
+    title: "Loan Shark",
+    description: "Fund and collect repayment on at least 2 player loans",
     bonusAmount: SECRET_GOAL_BONUS,
   },
-  "cash-cushion": {
-    id: "cash-cushion",
-    title: "Cash Cushion",
-    description: "Finish with at least $60k cash and $0 unpaid debt",
+  contrarian: {
+    id: "contrarian",
+    title: "Contrarian",
+    description: "Hold at least 6 Index Fund shares and at least 1 Rental",
     bonusAmount: SECRET_GOAL_BONUS,
   },
-  "balanced-portfolio": {
-    id: "balanced-portfolio",
-    title: "Balanced Portfolio",
-    description: "Own at least 1 Rental, 1 Business, and 3 Index shares",
+  "empire-builder": {
+    id: "empire-builder",
+    title: "Empire Builder",
+    description:
+      "Own at least 4 Assets with at least 1 in Downtown, Harbor, and Midtown",
     bonusAmount: SECRET_GOAL_BONUS,
   },
 };
 
 export const SECRET_GOAL_IDS: readonly SecretGoalId[] = [
-  "landlord",
-  "builder",
-  "index-investor",
-  "banker",
-  "cash-cushion",
-  "balanced-portfolio",
+  "district-mogul",
+  "cash-king",
+  "auction-shark",
+  "loan-shark",
+  "contrarian",
+  "empire-builder",
 ];
 
 export function evaluateSecretGoal(
@@ -514,22 +608,26 @@ export function evaluateSecretGoal(
   metrics: SecretGoalMetrics,
 ): boolean {
   switch (goalId) {
-    case "landlord":
-      return metrics.rentalCount >= 3;
-    case "builder":
-      return metrics.businessCount >= 2;
-    case "index-investor":
-      return metrics.indexShares >= 6;
-    case "banker":
-      return metrics.loansCollectedCount >= 2;
-    case "cash-cushion":
-      return metrics.cash >= 60_000 && metrics.unpaidDebt === 0;
-    case "balanced-portfolio":
-      return (
-        metrics.rentalCount >= 1 &&
-        metrics.businessCount >= 1 &&
-        metrics.indexShares >= 3
+    case "district-mogul":
+      return NEIGHBORHOODS.some(
+        (n) =>
+          metrics.neighborhoodCounts[n] > metrics.maxRivalNeighborhoodCounts[n],
       );
+    case "cash-king":
+      return metrics.unpaidDebt === 0 && metrics.cash > metrics.maxRivalCash;
+    case "auction-shark":
+      return metrics.auctionsWonCount >= 3;
+    case "loan-shark":
+      return metrics.loansCollectedCount >= 2;
+    case "contrarian":
+      return metrics.indexShares >= 6 && metrics.rentalCount >= 1;
+    case "empire-builder": {
+      const totalAssets = metrics.rentalCount + metrics.businessCount;
+      return (
+        totalAssets >= 4 &&
+        NEIGHBORHOODS.every((n) => metrics.neighborhoodCounts[n] >= 1)
+      );
+    }
   }
 }
 

@@ -1,10 +1,14 @@
-import type { RoomSnapshot } from "@interests/v2-protocol";
+import type { RoomSnapshot, TableLogEntry } from "@interests/v2-protocol";
 import {
+  CASH_TIER_HIGH_THRESHOLD,
+  CASH_TIER_LOW_LIMIT,
+  DEED_CONDITION_MODIFIERS,
   ECONOMY_CONFIG,
   ECONOMY_STATES,
-  getDeedPercentagePrice,
   getLoanTotalDue,
   getNeighborhoodCounts,
+  getVoluntaryDeedSalePct,
+  getVoluntaryDeedSalePrice,
   LOAN_PRESETS,
   LOAN_TERM_ROUNDS,
   type LoanPrincipal,
@@ -13,12 +17,27 @@ import {
   NEIGHBORHOOD_LABELS,
   NEIGHBORHOOD_SET_MIN_DEEDS,
   NEIGHBORHOODS,
-  VOLUNTARY_DEED_SALE_PCT,
+  SECRET_GOAL_IDS,
+  SECRET_GOALS,
 } from "@interests/v2-rules";
-import { useEffect, useState } from "react";
-import { formatEconomyLabel, formatMoney, formatSignedMoney } from "../format";
+import { Fragment, useEffect, useState } from "react";
+import {
+  formatCashTier,
+  formatConditionLabel,
+  formatEconomyLabel,
+  formatMoney,
+  formatSignedMoney,
+} from "../format";
+import { FeedCategoryIcon } from "./Icons";
 
-export type SheetId = "hand" | "goal" | "table" | "economy" | "log" | null;
+export type SheetId =
+  | "hand"
+  | "goal"
+  | "table"
+  | "economy"
+  | "log"
+  | "rules"
+  | null;
 
 interface SheetDrawerProps {
   sheet: SheetId;
@@ -27,6 +46,47 @@ interface SheetDrawerProps {
   onTradeIndex: (deltaShares: number) => void;
   onSellDeed: (deedId: string) => void;
   onRequestLoan: (principal: LoanPrincipal) => void;
+  onHostForceAdvance: () => void;
+}
+
+function renderStyledLogText(text: string) {
+  const parts = text.split(/([+−-]\$[\d.]+k?|\$[\d.]+k?)/g);
+  let cursor = 0;
+  return parts.map((part) => {
+    const start = cursor;
+    cursor += part.length;
+    const key = `seg-${start}-${part.length}`;
+    if (/^\+\$[\d.]+k?$/.test(part)) {
+      return (
+        <span key={key} className="mono tone-pos">
+          {part}
+        </span>
+      );
+    }
+    if (/^[−-]\$[\d.]+k?$/.test(part)) {
+      return (
+        <span key={key} className="mono tone-neg">
+          {part}
+        </span>
+      );
+    }
+    return <Fragment key={key}>{part}</Fragment>;
+  });
+}
+
+function groupLogByRound(
+  entries: readonly TableLogEntry[],
+): Array<{ round: number; items: TableLogEntry[] }> {
+  const groups: Array<{ round: number; items: TableLogEntry[] }> = [];
+  for (const entry of [...entries].reverse()) {
+    const last = groups[groups.length - 1];
+    if (last && last.round === entry.round) {
+      last.items.push(entry);
+    } else {
+      groups.push({ round: entry.round, items: [entry] });
+    }
+  }
+  return groups;
 }
 
 export function SheetDrawer({
@@ -36,6 +96,7 @@ export function SheetDrawer({
   onTradeIndex,
   onSellDeed,
   onRequestLoan,
+  onHostForceAdvance,
 }: SheetDrawerProps) {
   const [tradeQty, setTradeQty] = useState(1);
 
@@ -59,11 +120,12 @@ export function SheetDrawer({
   if (!sheet) return null;
 
   const me = snapshot.players.find((p) => p.id === snapshot.myPlayerId) ?? null;
+  const isHost = snapshot.myPlayerId === snapshot.hostPlayerId;
   const isMyTurn =
     snapshot.phase === "TURN" &&
     snapshot.activePlayerId === snapshot.myPlayerId;
   const canTradeIndex = isMyTurn && !snapshot.hasTradedIndexThisTurn;
-  const maxBuy = me ? Math.floor(me.cash / snapshot.indexPrice) : 0;
+  const maxBuy = me ? Math.floor(snapshot.myCash / snapshot.indexPrice) : 0;
   const maxSell = me ? me.indexShares : 0;
   const maxQty = Math.max(1, maxBuy, maxSell);
   const clampedQty = Math.min(Math.max(1, tradeQty), maxQty);
@@ -78,12 +140,29 @@ export function SheetDrawer({
     loanFitsInMatch &&
     borrowedCount < MAX_ACTIVE_BORROWED_LOANS;
 
+  const canHostAdvance =
+    isHost &&
+    (snapshot.phase === "GOAL_SELECT" ||
+      snapshot.phase === "TURN" ||
+      snapshot.phase === "REVEAL" ||
+      snapshot.phase === "ROUND_SLIP");
+
+  const hostAdvanceLabel =
+    snapshot.phase === "GOAL_SELECT"
+      ? "Force Start Round 1"
+      : snapshot.phase === "ROUND_SLIP"
+        ? "Force Next Round"
+        : snapshot.phase === "REVEAL"
+          ? "Continue Reveal"
+          : "Skip Active Turn";
+
   const titles: Record<Exclude<SheetId, null>, string> = {
     hand: "Your Hand",
     goal: "Secret Goal",
     table: "Table",
     economy: "Economy",
     log: "Table Log",
+    rules: "How to Play",
   };
 
   return (
@@ -182,7 +261,8 @@ export function SheetDrawer({
 
               <div className="sheet-section">
                 <div className="sheet-section-title">
-                  Deeds ({me.deeds.length})
+                  Assets ({me.deeds.length}) · Bank buys at{" "}
+                  {getVoluntaryDeedSalePct(snapshot.economy)}%
                 </div>
                 {(() => {
                   const counts = getNeighborhoodCounts(me.deeds);
@@ -203,13 +283,18 @@ export function SheetDrawer({
                   );
                 })()}
                 {me.deeds.length === 0 ? (
-                  <span className="card-meta">No deeds owned yet.</span>
+                  <span className="card-meta">No Assets owned yet.</span>
                 ) : (
                   me.deeds.map((deed) => {
-                    const sellPrice = getDeedPercentagePrice(
+                    const sellPrice = getVoluntaryDeedSalePrice(
                       deed.cost,
-                      VOLUNTARY_DEED_SALE_PCT,
+                      snapshot.economy,
                     );
+                    const cond =
+                      snapshot.myDeedConditions[deed.instanceId] ?? "STANDARD";
+                    const condMod = DEED_CONDITION_MODIFIERS[cond];
+                    const frozen = me.frozenDeedIds.includes(deed.instanceId);
+                    const netPayout = deed.payouts[snapshot.economy] + condMod;
                     return (
                       <div key={deed.instanceId} className="deed-row">
                         <div>
@@ -219,11 +304,19 @@ export function SheetDrawer({
                               className={`type-badge neighborhood ${deed.neighborhood.toLowerCase()}`}
                             >
                               {NEIGHBORHOOD_LABELS[deed.neighborhood]}
+                            </span>{" "}
+                            <span className={`cond-pill ${cond.toLowerCase()}`}>
+                              {formatConditionLabel(cond)}
                             </span>
+                            {frozen && (
+                              <span className="cond-pill flawed"> Frozen</span>
+                            )}
                           </div>
                           <div className="card-meta mono">
-                            {formatSignedMoney(deed.payouts[snapshot.economy])}
-                            /rd · {formatMoney(deed.cost)}
+                            {frozen
+                              ? "$0 this rd"
+                              : `${formatSignedMoney(netPayout)}/rd`}{" "}
+                            · {formatMoney(deed.cost)}
                           </div>
                         </div>
                         <button
@@ -296,7 +389,8 @@ export function SheetDrawer({
                       Rentals{" "}
                       {me.deeds.filter((d) => d.kind === "RENTAL").length} · Biz{" "}
                       {me.deeds.filter((d) => d.kind === "BUSINESS").length} ·
-                      Shares {me.indexShares} · Loans {me.loansCollectedCount}
+                      Shares {me.indexShares} · Auctions {me.auctionsWonCount} ·
+                      Loans {me.loansCollectedCount}
                     </div>
                   )}
                 </>
@@ -307,35 +401,76 @@ export function SheetDrawer({
           )}
 
           {sheet === "table" && (
-            <div className="sheet-section">
-              <div className="sheet-section-title">
-                Net Worth · {snapshot.players.length} players
-              </div>
-              {snapshot.players.map((player) => {
-                const debt = player.activeLoans
-                  .filter((l) => l.borrowerId === player.id)
-                  .reduce((sum, l) => sum + l.totalDue, 0);
-                return (
-                  <div key={player.id} className="table-row">
-                    <div>
-                      <div style={{ fontWeight: 600 }}>
-                        {player.name}
-                        {player.id === snapshot.myPlayerId ? " (you)" : ""}
-                        {!player.connected ? " · offline" : ""}
+            <>
+              <div className="sheet-section">
+                <div className="sheet-section-title">
+                  Table · {snapshot.players.length} players (Rival cash hidden)
+                </div>
+                {snapshot.players.map((player) => {
+                  const isMe = player.id === snapshot.myPlayerId;
+                  const debt = player.activeLoans
+                    .filter((l) => l.borrowerId === player.id)
+                    .reduce((sum, l) => sum + l.totalDue, 0);
+                  const counts = getNeighborhoodCounts(player.deeds);
+                  const hoodSummary = NEIGHBORHOODS.filter((n) => counts[n] > 0)
+                    .map((n) => `${NEIGHBORHOOD_LABELS[n][0]}:${counts[n]}`)
+                    .join(" ");
+                  return (
+                    <div key={player.id} className="table-row">
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          {player.name}
+                          {isMe ? " (you)" : ""}
+                          {!player.connected ? " · offline" : ""}
+                        </div>
+                        <div className="card-meta mono">
+                          {isMe ? (
+                            <>Cash {formatMoney(snapshot.myCash)} · </>
+                          ) : (
+                            <>
+                              <span
+                                className={`tier-pill ${player.cashTier.toLowerCase()}`}
+                              >
+                                {formatCashTier(player.cashTier)}
+                              </span>{" "}
+                              ·{" "}
+                            </>
+                          )}
+                          {player.deeds.length} assets
+                          {hoodSummary ? ` (${hoodSummary})` : ""} ·{" "}
+                          {player.indexShares} sh
+                          {debt > 0 ? ` · −${formatMoney(debt)}` : ""}
+                        </div>
                       </div>
-                      <div className="card-meta mono">
-                        Cash {formatMoney(player.cash)} · {player.deeds.length}{" "}
-                        deeds · {player.indexShares} sh
-                        {debt > 0 ? ` · −${formatMoney(debt)}` : ""}
-                      </div>
+                      <strong className="mono">
+                        {isMe
+                          ? formatMoney(snapshot.myNetWorth)
+                          : formatCashTier(player.cashTier)}
+                      </strong>
                     </div>
-                    <strong className="mono">
-                      {formatMoney(player.netWorth)}
-                    </strong>
+                  );
+                })}
+              </div>
+
+              {canHostAdvance && (
+                <div className="sheet-section">
+                  <div className="sheet-section-title">Host Escape Hatch</div>
+                  <div className="card-meta">
+                    Use only if a player phone disconnected or got stuck.
                   </div>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    className="inline-btn"
+                    onClick={() => {
+                      onHostForceAdvance();
+                      onClose();
+                    }}
+                  >
+                    {hostAdvanceLabel}
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
           {sheet === "economy" && (
@@ -363,11 +498,13 @@ export function SheetDrawer({
                       className={`economy-row ${snapshot.economy === stateId ? "current" : ""}`}
                     >
                       <strong>{cfg.label}</strong>
-                      <span className="mono">
+                      <span className="mono" style={{ textAlign: "right" }}>
                         R {formatSignedMoney(cfg.rentalDelta)} · B{" "}
-                        {formatSignedMoney(cfg.businessDelta)} · Idx{" "}
-                        {formatMoney(cfg.indexPrice)} (
-                        {formatSignedMoney(cfg.indexDividend)})
+                        {stateId === "RECESSION"
+                          ? `${formatSignedMoney(cfg.businessDelta)} flat`
+                          : formatSignedMoney(cfg.businessDelta)}{" "}
+                        · Idx {formatMoney(cfg.indexPrice)} · Sell{" "}
+                        {cfg.voluntarySalePct}%
                       </span>
                     </div>
                   );
@@ -378,8 +515,9 @@ export function SheetDrawer({
                   Neighborhood Set Bonus
                 </div>
                 <div className="card-meta">
-                  Own 2+ deeds in the same Neighborhood (Downtown, Harbor, or
-                  Midtown) for +$3k/deed every Payday.
+                  Own 2+ Assets in the same Neighborhood (Downtown, Harbor, or
+                  Midtown) for +{formatMoney(NEIGHBORHOOD_BONUS_PER_DEED)}/asset
+                  every Payday.
                 </div>
               </div>
             </>
@@ -393,14 +531,84 @@ export function SheetDrawer({
               {snapshot.recentLog.length === 0 ? (
                 <span className="card-meta">No table events yet.</span>
               ) : (
-                [...snapshot.recentLog].reverse().map((entry) => (
-                  <div key={entry.id} className="log-row">
-                    <span className="log-round mono">R{entry.round}</span>
-                    <span>{entry.text}</span>
+                groupLogByRound(snapshot.recentLog).map((group) => (
+                  <div key={`round-${group.round}`} className="log-group">
+                    <div className="log-group-header">
+                      — Round {group.round} —
+                    </div>
+                    {group.items.map((entry) => (
+                      <div key={entry.id} className="log-row">
+                        <span className="log-icon">
+                          <FeedCategoryIcon
+                            category={entry.category}
+                            size={13}
+                          />
+                        </span>
+                        <span className="log-text">
+                          {renderStyledLogText(entry.text)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 ))
               )}
             </div>
+          )}
+
+          {sheet === "rules" && (
+            <>
+              <div className="sheet-section">
+                <div className="sheet-section-title">60-Second Pitch</div>
+                <ol className="how-to-list">
+                  <li>Pick 1 of 2 Secret Goals worth +$40k at game end.</li>
+                  <li>
+                    On your turn, privately view an Asset (Rental/Business) or
+                    resolve a public Event.
+                  </li>
+                  <li>
+                    Pay $5k to Inspect hidden condition, then Buy or send to a
+                    20s Sealed Auction (+20% Broker Cut if sold).
+                  </li>
+                  <li>
+                    Businesses lose −$4k flat in a Recession. Highest Net Worth
+                    wins!
+                  </li>
+                </ol>
+              </div>
+
+              <div className="sheet-section">
+                <div className="sheet-section-title">
+                  Hidden Conditions &amp; Cash Tiers
+                </div>
+                <div className="card-meta">
+                  <strong>Hidden Gem</strong> (25%): +$3k/rd ·{" "}
+                  <strong>Standard</strong> (50%): $0 · <strong>Flawed</strong>{" "}
+                  (25%): −$3k/rd
+                </div>
+                <div className="card-meta">
+                  Cash Tiers: <strong>Low</strong> &lt;
+                  {formatMoney(CASH_TIER_LOW_LIMIT)} · <strong>Mid</strong>{" "}
+                  {formatMoney(CASH_TIER_LOW_LIMIT)}–
+                  {formatMoney(CASH_TIER_HIGH_THRESHOLD - 1_000)} ·{" "}
+                  <strong>High</strong> {formatMoney(CASH_TIER_HIGH_THRESHOLD)}+
+                </div>
+              </div>
+
+              <div className="sheet-section">
+                <div className="sheet-section-title">
+                  The 6 Secret Goals (+$40k)
+                </div>
+                {SECRET_GOAL_IDS.map((goalId) => {
+                  const goal = SECRET_GOALS[goalId];
+                  return (
+                    <div key={goalId} className="rule-goal-row">
+                      <strong>{goal.title}</strong>
+                      <span className="card-meta">{goal.description}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </div>
