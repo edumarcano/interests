@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const target = process.env.SERVER_URL || "http://127.0.0.1:3000";
+const workerTarget = process.env.WORKER_URL || "http://127.0.0.1:8787";
 
 export default defineConfig({
   plugins: [react()],
@@ -10,13 +10,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target,
-        changeOrigin: false,
-      },
-      "/socket.io": {
-        target,
+        target: workerTarget,
+        changeOrigin: true,
         ws: true,
-        changeOrigin: false,
       },
     },
   },

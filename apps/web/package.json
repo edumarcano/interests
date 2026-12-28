@@ -1,6 +1,6 @@
 {
   "name": "@interests/web",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,11 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@interests/shared": "workspace:*",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "@interests/v2-protocol": "workspace:*",
+    "@interests/v2-rules": "workspace:*",
     "qrcode.react": "^4.2.0",
-    "socket.io-client": "^4.8.1"
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
