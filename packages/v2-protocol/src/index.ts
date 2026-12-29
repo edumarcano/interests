@@ -11,7 +11,7 @@ import type {
 import { FLASH_DIP_MAX_SHARES } from "@interests/v2-rules";
 import { z } from "zod";
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export const GAME_PHASES = [
   "LOBBY",
@@ -262,6 +262,11 @@ export interface RevealSummary {
   readonly endsAtMs: number;
 }
 
+export interface RevealConditionView {
+  readonly deedName: string;
+  readonly condition: DeedCondition;
+}
+
 export interface ForcedDeedSaleEntry {
   readonly instanceId: string;
   readonly name: string;
@@ -364,6 +369,7 @@ export interface RoomSnapshot {
   readonly myInspectedCondition: DeedCondition | null;
   readonly myDeedConditions: Readonly<Record<string, DeedCondition>>;
   readonly myRoundSlip: RoundSlipPlayerEntry | null;
+  readonly myRevealCondition: RevealConditionView | null;
   readonly myAuctionSubmission: {
     readonly submitted: true;
     readonly amount: number | null;

@@ -177,6 +177,20 @@ export function projectRoomSnapshot(
         })()
       : null;
 
+  const myRevealCondition: RoomSnapshot["myRevealCondition"] =
+    state.phase === "REVEAL" &&
+    state.lastRevealWinnerDeed !== null &&
+    viewer !== null &&
+    viewer.id === state.lastRevealWinnerDeed.winnerPlayerId &&
+    state.deedConditions[state.lastRevealWinnerDeed.deedId]
+      ? {
+          deedName: state.lastRevealWinnerDeed.deedName,
+          condition: state.deedConditions[
+            state.lastRevealWinnerDeed.deedId
+          ] as DeedCondition,
+        }
+      : null;
+
   const standings = state.phase === "FINISHED" ? computeStandings(state) : null;
   const winnerIds = standings
     ? standings.filter((row) => row.isWinner).map((row) => row.playerId)
@@ -232,6 +246,7 @@ export function projectRoomSnapshot(
     myInspectedCondition,
     myDeedConditions,
     myRoundSlip,
+    myRevealCondition,
     myAuctionSubmission,
   };
 }

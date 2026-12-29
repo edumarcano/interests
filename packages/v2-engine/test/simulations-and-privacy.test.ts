@@ -518,5 +518,54 @@ describe("paired-state privacy regression", () => {
       submitted: true,
       amount: null,
     });
+
+    // 4. REVEAL: Auction Sold condition is visible ONLY to winner; No Bids stays hidden from all
+    const soldState = applyClientEvent(
+      submittedA,
+      "p3",
+      { type: "SUBMIT_SEALED_BID", amount: null },
+      T0 + 2_000,
+    ).state;
+    expect(soldState.phase).toBe("REVEAL");
+    expect(projectRoomSnapshot(soldState, "p2").myRevealCondition).toEqual({
+      deedName: "Brick Row Townhome",
+      condition: "FLAWED",
+    });
+    expect(projectRoomSnapshot(soldState, "p1").myRevealCondition).toBeNull();
+    expect(projectRoomSnapshot(soldState, "p3").myRevealCondition).toBeNull();
+
+    // Paired-state check: changing the underlying deed condition does NOT change seller/rival reveal snapshots
+    const soldStateAlt: GameState = structuredClone(soldState);
+    soldStateAlt.deedConditions["rent-townhome-1"] = "GEM";
+    expect(projectRoomSnapshot(soldState, "p1")).toEqual(
+      projectRoomSnapshot(soldStateAlt, "p1"),
+    );
+    expect(projectRoomSnapshot(soldState, "p3")).toEqual(
+      projectRoomSnapshot(soldStateAlt, "p3"),
+    );
+
+    // Dismissing reveal clears myRevealCondition even for winner
+    const afterDismiss = applyClientEvent(
+      soldState,
+      "p1",
+      { type: "DISMISS_REVEAL" },
+      T0 + 3_000,
+    ).state;
+    expect(
+      projectRoomSnapshot(afterDismiss, "p2").myRevealCondition,
+    ).toBeNull();
+
+    // No Bids keeps condition hidden from everyone
+    const noBidsState = applyClientEvent(
+      submittedB,
+      "p3",
+      { type: "SUBMIT_SEALED_BID", amount: null },
+      T0 + 2_000,
+    ).state;
+    expect(noBidsState.phase).toBe("REVEAL");
+    expect(noBidsState.lastReveal?.headline).toBe("No Bids");
+    for (const id of ["p1", "p2", "p3"]) {
+      expect(projectRoomSnapshot(noBidsState, id).myRevealCondition).toBeNull();
+    }
   });
 });

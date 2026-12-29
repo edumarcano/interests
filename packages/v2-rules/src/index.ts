@@ -290,6 +290,47 @@ export function getEffectiveDeedPayout(
   return deed.payouts[economy] + DEED_CONDITION_MODIFIERS[condition];
 }
 
+export function pickFreezeDeed<
+  T extends Pick<DeedInstance, "instanceId" | "cost" | "payouts">,
+>(
+  deeds: readonly T[],
+  frozenDeedIds: readonly string[],
+  economy: EconomyState,
+  conditions: Readonly<Record<string, DeedCondition>>,
+): T | null {
+  const eligible = deeds.filter((d) => !frozenDeedIds.includes(d.instanceId));
+  if (eligible.length === 0) {
+    return null;
+  }
+  eligible.sort((a, b) => {
+    const payA = getEffectiveDeedPayout(
+      a,
+      economy,
+      conditions[a.instanceId] ?? "STANDARD",
+    );
+    const payB = getEffectiveDeedPayout(
+      b,
+      economy,
+      conditions[b.instanceId] ?? "STANDARD",
+    );
+    if (payB !== payA) return payB - payA;
+    if (b.cost !== a.cost) return b.cost - a.cost;
+    return a.instanceId.localeCompare(b.instanceId);
+  });
+  return eligible[0] ?? null;
+}
+
+export function getSharesToCoverShortfall(
+  shortfall: number,
+  ownedShares: number,
+  indexPrice: number,
+): number {
+  if (shortfall <= 0 || ownedShares <= 0 || indexPrice <= 0) {
+    return 0;
+  }
+  return Math.min(ownedShares, Math.ceil(shortfall / indexPrice));
+}
+
 export function getNeighborhoodCounts(
   deeds: readonly Pick<DeedInstance, "neighborhood">[],
 ): Record<Neighborhood, number> {

@@ -43,6 +43,17 @@ export function formatEconomyLabel(economy: EconomyState): string {
   }
 }
 
+export function formatEconomyShort(economy: EconomyState): string {
+  switch (economy) {
+    case "BOOM":
+      return "Boom";
+    case "STEADY":
+      return "Std";
+    case "RECESSION":
+      return "Rec";
+  }
+}
+
 export function formatCashTier(tier: CashTier): string {
   return CASH_TIER_LABELS[tier];
 }

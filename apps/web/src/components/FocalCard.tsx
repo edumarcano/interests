@@ -3,12 +3,13 @@ import {
   AUCTION_DURATION_MS,
   BUYOUT_DURATION_MS,
   BUYOUT_PREMIUM,
+  type CashTier,
   DEED_CONDITION_MODIFIERS,
+  type DeedKind,
   FLASH_DIP_MAX_SHARES,
   FLASH_DIP_PRICE,
+  getBrokerCut,
   INSPECT_COST,
-  LOAN_TERM_ROUNDS,
-  MAX_ACTIVE_BORROWED_LOANS,
   NEIGHBORHOOD_BONUS_PER_DEED,
   NEIGHBORHOOD_LABELS,
   NEIGHBORHOODS,
@@ -17,21 +18,32 @@ import {
   REVEAL_DURATION_MS,
   SECRET_GOALS,
   type SecretGoalId,
+  SURPRISE_BILL_COST,
 } from "@interests/v2-rules";
 import {
+  formatCashTier,
   formatConditionLabel,
   formatCountdownSeconds,
   formatEconomyLabel,
   formatMoney,
   formatSignedMoney,
 } from "../format";
-import { HostMarkIcon, InspectIcon } from "./Icons";
+import {
+  getAuctionBidImpact,
+  getDistrictGrantPreview,
+  getEffectiveAssetPayout,
+  getEventPersonalPreview,
+  getFreezeChoicePreview,
+} from "../previews";
+import { HostMarkIcon, InspectIcon, LoanIcon } from "./Icons";
 
 export interface BuyoutTargetChoice {
   playerId: string;
   playerName: string;
+  cashTier: CashTier;
   deedId: string;
   deedName: string;
+  kind: DeedKind;
   neighborhood: Neighborhood;
   offerPrice: number;
   affordable: boolean;
@@ -55,8 +67,6 @@ interface FocalCardProps {
   onSelectGoal: (goalId: SecretGoalId) => void;
   onInspectDeed: () => void;
   onFundLoan: (loanRequestId: string) => void;
-  onOpenLoanSheet: () => void;
-  onLeave: () => void;
 }
 
 function getNeighborhoodHint(
@@ -86,8 +96,10 @@ export function getBuyoutTargetChoices(
       choices.push({
         playerId: player.id,
         playerName: player.name,
+        cashTier: player.cashTier,
         deedId: deed.instanceId,
         deedName: deed.name,
+        kind: deed.kind,
         neighborhood: deed.neighborhood,
         offerPrice,
         affordable: attackerCash >= offerPrice,
@@ -113,46 +125,55 @@ export function FocalCard({
   onSelectGoal,
   onInspectDeed,
   onFundLoan,
-  onOpenLoanSheet,
-  onLeave,
 }: FocalCardProps) {
   const me = snapshot.players.find((p) => p.id === snapshot.myPlayerId) ?? null;
   const activePlayer =
     snapshot.players.find((p) => p.id === snapshot.activePlayerId) ?? null;
   const isMyTurn = snapshot.activePlayerId === snapshot.myPlayerId;
-  const canRequestLoan =
-    (snapshot.phase === "TURN" || snapshot.phase === "AUCTION") &&
-    snapshot.openLoanRequest === null &&
-    snapshot.round + LOAN_TERM_ROUNDS <= snapshot.maxRounds &&
-    (me?.activeLoans.filter((l) => l.borrowerId === me.id).length ?? 0) <
-      MAX_ACTIVE_BORROWED_LOANS;
 
   const openLoan = snapshot.openLoanRequest;
   const loanBorrower = openLoan
     ? snapshot.players.find((p) => p.id === openLoan.borrowerId)
     : null;
+  const isMyLoanRequest = openLoan !== null && openLoan.borrowerId === me?.id;
   const canFundOpenLoan =
     openLoan !== null &&
     me !== null &&
-    openLoan.borrowerId !== me.id &&
+    !isMyLoanRequest &&
     snapshot.myCash >= openLoan.principal;
 
   const loanBanner = openLoan ? (
     <div className="loan-ping" data-testid="loan-ping">
+      <span className="loan-ping-icon">
+        <LoanIcon size={14} />
+      </span>
       <div className="loan-ping-text">
-        <strong>{loanBorrower?.name ?? "Player"}</strong> asks{" "}
-        <span className="mono">{formatMoney(openLoan.principal)}</span> → pay{" "}
+        <strong>
+          {isMyLoanRequest ? "You" : (loanBorrower?.name ?? "Player")}
+        </strong>{" "}
+        {!isMyLoanRequest && loanBorrower && (
+          <span className={`tier-pill ${loanBorrower.cashTier.toLowerCase()}`}>
+            {formatCashTier(loanBorrower.cashTier)}
+          </span>
+        )}{" "}
+        asks <span className="mono">{formatMoney(openLoan.principal)}</span> →{" "}
         <span className="mono">{formatMoney(openLoan.totalDue)}</span> (R
         {openLoan.dueRound})
+        {isMyLoanRequest && (
+          <span className="loan-ping-wait"> · Waiting for a lender…</span>
+        )}
       </div>
-      {openLoan.borrowerId !== me?.id && (
+      {!isMyLoanRequest && (
         <button
           type="button"
           className="loan-ping-btn"
           disabled={!canFundOpenLoan}
           onClick={() => onFundLoan(openLoan.id)}
         >
-          Fund {formatMoney(openLoan.principal)}
+          <span>Fund {formatMoney(openLoan.principal)}</span>
+          <span className="loan-ping-btn-sub mono">
+            → {formatMoney(snapshot.myCash - openLoan.principal)}
+          </span>
         </button>
       )}
     </div>
@@ -225,6 +246,14 @@ export function FocalCard({
                 "GEM",
             )
           : [];
+      const personalPreview = getEventPersonalPreview(
+        snapshot,
+        selectedNeighborhood,
+      );
+      const freezePreview =
+        eventCard.eventId === "evt-surprise-bill"
+          ? getFreezeChoicePreview(snapshot)
+          : null;
 
       return (
         <>
@@ -243,6 +272,52 @@ export function FocalCard({
 
             <h2 className="card-title">{eventCard.headline}</h2>
             <p className="event-desc">{eventCard.description}</p>
+
+            {personalPreview &&
+              eventCard.eventId !== "evt-district-grant" &&
+              eventCard.eventId !== "evt-surprise-bill" && (
+                <div
+                  className={`impact-strip ${personalPreview.delta > 0 ? "pos" : personalPreview.delta < 0 ? "neg" : ""}`}
+                >
+                  <span>
+                    You:{" "}
+                    <strong className="mono">{personalPreview.label}</strong>
+                  </span>
+                  {personalPreview.sharesSold > 0 && (
+                    <span className="trap-inline">
+                      Auto-sells {personalPreview.sharesSold}{" "}
+                      {personalPreview.sharesSold === 1 ? "share" : "shares"}
+                    </span>
+                  )}
+                </div>
+              )}
+
+            {isMyTurn && eventCard.eventId === "evt-surprise-bill" && (
+              <div className="impact-strip neg">
+                <span>
+                  Pay {formatMoney(SURPRISE_BILL_COST)} →{" "}
+                  <strong className="mono">
+                    {formatMoney(personalPreview?.cashAfter ?? snapshot.myCash)}
+                  </strong>
+                  {personalPreview && personalPreview.sharesSold > 0
+                    ? ` (auto-sells ${personalPreview.sharesSold} sh)`
+                    : ""}
+                </span>
+                {freezePreview && (
+                  <span
+                    className={
+                      freezePreview.isWorseThanPaying ? "trap-inline" : ""
+                    }
+                  >
+                    Freeze skips {freezePreview.deed.name} (
+                    <span className="mono">
+                      {formatSignedMoney(-freezePreview.payoutLost)}
+                    </span>
+                    {freezePreview.isWorseThanPaying ? ", worse than $8k" : ""})
+                  </span>
+                )}
+              </div>
+            )}
 
             {isMyTurn && eventCard.eventId === "evt-flash-dip" && (
               <div className="event-choice-row">
@@ -270,16 +345,21 @@ export function FocalCard({
             {isMyTurn && eventCard.eventId === "evt-district-grant" && (
               <div className="event-choice-row">
                 {NEIGHBORHOODS.map((n) => {
-                  const owned =
-                    me?.deeds.filter((d) => d.neighborhood === n).length ?? 0;
+                  const preview = getDistrictGrantPreview(snapshot, n);
                   return (
                     <button
                       key={n}
                       type="button"
-                      className={`inline-btn ${selectedNeighborhood === n ? "accent" : ""}`}
+                      className={`inline-btn grant-choice-btn ${selectedNeighborhood === n ? "accent" : ""}`}
                       onClick={() => onSelectNeighborhood(n)}
                     >
-                      {NEIGHBORHOOD_LABELS[n]} ({owned})
+                      <span>{NEIGHBORHOOD_LABELS[n]}</span>
+                      <span className="mono grant-choice-sub">
+                        You {formatSignedMoney(preview.myGain)}
+                      </span>
+                      <span className="mono grant-choice-rival">
+                        Rivals {formatSignedMoney(preview.rivalTotalGain)}
+                      </span>
                     </button>
                   );
                 })}
@@ -296,6 +376,8 @@ export function FocalCard({
                   upgradeableAssets.map((deed) => {
                     const cond =
                       snapshot.myDeedConditions[deed.instanceId] ?? "STANDARD";
+                    const nextLabel =
+                      cond === "FLAWED" ? "Standard" : "Hidden Gem";
                     const selected =
                       selectedRenovationDeedId === deed.instanceId;
                     const canAfford = snapshot.myCash >= RENOVATION_COST;
@@ -313,7 +395,7 @@ export function FocalCard({
                       >
                         <span style={{ fontWeight: 600 }}>{deed.name}</span>
                         <span className="mono">
-                          {formatConditionLabel(cond)}
+                          {formatConditionLabel(cond)} → {nextLabel}
                         </span>
                       </button>
                     );
@@ -351,29 +433,33 @@ export function FocalCard({
                           )
                         }
                       >
-                        <span style={{ fontWeight: 600 }}>
-                          {choice.playerName} · {choice.deedName}
+                        <span className="buyout-target-main">
+                          <span style={{ fontWeight: 600 }}>
+                            {choice.playerName} · {choice.deedName}
+                          </span>
+                          <span className="buyout-target-meta">
+                            <span
+                              className={`tier-pill ${choice.cashTier.toLowerCase()}`}
+                            >
+                              {formatCashTier(choice.cashTier)}
+                            </span>
+                            <span
+                              className={`type-badge neighborhood ${choice.neighborhood.toLowerCase()}`}
+                            >
+                              {NEIGHBORHOOD_LABELS[choice.neighborhood]}
+                            </span>
+                            <span className="card-meta">
+                              {choice.kind === "RENTAL" ? "Rental" : "Biz"}
+                            </span>
+                          </span>
                         </span>
-                        <span className="mono">
+                        <span className="mono" style={{ fontWeight: 600 }}>
                           {formatMoney(choice.offerPrice)}
                         </span>
                       </button>
                     );
                   })
                 )}
-              </div>
-            )}
-
-            {canRequestLoan && eventCard.interactive && (
-              <div className="card-footer-row">
-                <span className="card-meta">Public Event</span>
-                <button
-                  type="button"
-                  className="quiet-link-btn"
-                  onClick={onOpenLoanSheet}
-                >
-                  Loan
-                </button>
               </div>
             )}
           </section>
@@ -392,6 +478,11 @@ export function FocalCard({
         ownedInNeighborhood,
         privateDeed.neighborhood,
       );
+      const inspectLeavesShort =
+        !inspected &&
+        snapshot.myCash >= INSPECT_COST &&
+        snapshot.myCash - INSPECT_COST < privateDeed.cost;
+      const minBrokerCut = getBrokerCut(privateDeed.auctionStartPrice);
 
       return (
         <>
@@ -437,17 +528,25 @@ export function FocalCard({
             </div>
 
             <div className="economy-mini-row">
-              <span className={snapshot.economy === "BOOM" ? "active" : ""}>
-                Boom {formatSignedMoney(privateDeed.payouts.BOOM)}
-              </span>
-              <span className={snapshot.economy === "STEADY" ? "active" : ""}>
-                Steady {formatSignedMoney(privateDeed.payouts.STEADY)}
-              </span>
-              <span
-                className={snapshot.economy === "RECESSION" ? "active neg" : ""}
-              >
-                Rec {formatSignedMoney(privateDeed.payouts.RECESSION)}
-              </span>
+              {(["BOOM", "STEADY", "RECESSION"] as const).map((econ) => {
+                const val = privateDeed.payouts[econ] + condMod;
+                const isActive = snapshot.economy === econ;
+                const label =
+                  econ === "BOOM" ? "Boom" : econ === "STEADY" ? "Std" : "Rec";
+                return (
+                  <span
+                    key={econ}
+                    className={[
+                      isActive ? "active" : "",
+                      isActive && val < 0 ? "neg" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  >
+                    {label} {formatSignedMoney(val)}
+                  </span>
+                );
+              })}
             </div>
 
             {setHint && (
@@ -464,38 +563,44 @@ export function FocalCard({
                 className={`inspect-stamp ${inspected.toLowerCase()}`}
                 data-testid="inspect-result"
               >
-                <InspectIcon size={13} />
+                <InspectIcon size={14} />
                 <span>
                   {formatConditionLabel(inspected)} (
                   {formatSignedMoney(condMod)}/rd)
                 </span>
               </div>
             ) : (
-              <button
-                type="button"
-                className="inspect-btn"
-                data-testid="inspect-btn"
-                disabled={snapshot.myCash < INSPECT_COST}
-                onClick={onInspectDeed}
-              >
-                <InspectIcon size={13} />
-                <span>Inspect privately ({formatMoney(INSPECT_COST)})</span>
-              </button>
+              <div className="inspect-wrap">
+                <button
+                  type="button"
+                  className="inspect-btn"
+                  data-testid="inspect-btn"
+                  disabled={snapshot.myCash < INSPECT_COST}
+                  onClick={onInspectDeed}
+                >
+                  <InspectIcon size={14} />
+                  <span>
+                    Inspect ({formatMoney(INSPECT_COST)}) · →{" "}
+                    {formatMoney(snapshot.myCash - INSPECT_COST)}
+                  </span>
+                </button>
+                {inspectLeavesShort && (
+                  <span className="trap-banner">
+                    Leaves {formatMoney(snapshot.myCash - INSPECT_COST)} —{" "}
+                    {formatMoney(
+                      privateDeed.cost - (snapshot.myCash - INSPECT_COST),
+                    )}{" "}
+                    short to buy
+                  </span>
+                )}
+              </div>
             )}
 
             <div className="card-footer-row">
               <span className="card-meta mono">
-                Min bid {formatMoney(privateDeed.auctionStartPrice)}
+                Auction min {formatMoney(privateDeed.auctionStartPrice)} · +
+                {formatMoney(minBrokerCut)}+ cut
               </span>
-              {canRequestLoan && (
-                <button
-                  type="button"
-                  className="quiet-link-btn"
-                  onClick={onOpenLoanSheet}
-                >
-                  Loan
-                </button>
-              )}
             </div>
           </section>
         </>
@@ -520,18 +625,6 @@ export function FocalCard({
               They can privately Inspect, Buy, or send it to a 20s Sealed
               Auction.
             </p>
-            {canRequestLoan && (
-              <div className="card-footer-row">
-                <span className="card-meta">Need cash?</span>
-                <button
-                  type="button"
-                  className="quiet-link-btn"
-                  onClick={onOpenLoanSheet}
-                >
-                  Loan
-                </button>
-              </div>
-            )}
           </section>
         </>
       );
@@ -584,6 +677,14 @@ export function FocalCard({
       auction.minBid,
       Math.min(sealedBidAmount, Math.max(auction.minBid, myMaxBid)),
     );
+    const bidImpact = getAuctionBidImpact(snapshot, clampedBid);
+    const ownedInNeighborhood =
+      me?.deeds.filter((d) => d.neighborhood === auction.deed.neighborhood)
+        .length ?? 0;
+    const setHint = getNeighborhoodHint(
+      ownedInNeighborhood,
+      auction.deed.neighborhood,
+    );
 
     return (
       <>
@@ -594,7 +695,14 @@ export function FocalCard({
         >
           <div className="card-eyebrow-row">
             <div className="badge-group">
-              <span className="type-badge recession">Sealed Auction</span>
+              <span className="type-badge recession">
+                <span className="auction-badge-long">Sealed </span>Auction
+              </span>
+              <span
+                className={`type-badge ${auction.deed.kind === "RENTAL" ? "rental" : "business"}`}
+              >
+                {auction.deed.kind === "RENTAL" ? "Rental" : "Biz"}
+              </span>
               <span
                 className={`type-badge neighborhood ${auction.deed.neighborhood.toLowerCase()}`}
               >
@@ -606,14 +714,20 @@ export function FocalCard({
 
           <h2 className="card-title">{auction.deed.name}</h2>
 
-          <div className="card-band">
+          <div className="card-band card-band-3">
             <div className="stat-block">
-              <span className="stat-label">Min Bid (50%)</span>
+              <span className="stat-label">Face</span>
+              <span className="stat-value">
+                {formatMoney(auction.deed.cost)}
+              </span>
+            </div>
+            <div className="stat-block">
+              <span className="stat-label">Min Bid</span>
               <span className="stat-value">{formatMoney(auction.minBid)}</span>
             </div>
             <div className="stat-block">
               <span className="stat-label">
-                {formatEconomyLabel(snapshot.economy)} / Rd
+                {formatEconomyLabel(snapshot.economy)}
               </span>
               <span
                 className={`stat-value ${auction.deed.payouts[snapshot.economy] < 0 ? "negative" : "positive"}`}
@@ -622,6 +736,34 @@ export function FocalCard({
               </span>
             </div>
           </div>
+
+          <div className="economy-mini-row">
+            {(["BOOM", "STEADY", "RECESSION"] as const).map((econ) => {
+              const val = auction.deed.payouts[econ];
+              const isActive = snapshot.economy === econ;
+              const label =
+                econ === "BOOM" ? "Boom" : econ === "STEADY" ? "Std" : "Rec";
+              return (
+                <span
+                  key={econ}
+                  className={[
+                    isActive ? "active" : "",
+                    isActive && val < 0 ? "neg" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {label} {formatSignedMoney(val)}
+                </span>
+              );
+            })}
+          </div>
+
+          {setHint && (
+            <div className="neighborhood-hint" data-testid="neighborhood-hint">
+              {setHint}
+            </div>
+          )}
 
           <div className="auction-timer-wrap">
             <div className="auction-timer-row">
@@ -644,12 +786,13 @@ export function FocalCard({
           <div className="lock-status-row">
             {eligibleRivals.map((rival) => {
               const locked = auction.lockedPlayerIds.includes(rival.id);
+              const label = rival.id === me?.id ? "You" : rival.name;
               return (
                 <span
                   key={rival.id}
                   className={`lock-pip ${locked ? "locked" : ""}`}
                 >
-                  {rival.name}: {locked ? "Locked" : "Waiting"}
+                  {label}: {locked ? "Locked" : "Waiting"}
                 </span>
               );
             })}
@@ -657,10 +800,23 @@ export function FocalCard({
 
           {!isSeller && !mySubmission && myMaxBid >= auction.minBid && (
             <div className="bid-controls">
-              <div className="bid-stepper">
+              <div className="bid-stepper-row">
                 <button
                   type="button"
-                  className="inline-btn"
+                  className="inline-btn bid-step-btn"
+                  aria-label="Decrease bid by $5k"
+                  disabled={clampedBid <= auction.minBid}
+                  onClick={() =>
+                    onChangeSealedBid(
+                      Math.max(auction.minBid, clampedBid - 5_000),
+                    )
+                  }
+                >
+                  −5k
+                </button>
+                <button
+                  type="button"
+                  className="inline-btn bid-step-btn"
                   aria-label="Decrease bid"
                   disabled={clampedBid <= auction.minBid}
                   onClick={() =>
@@ -669,67 +825,41 @@ export function FocalCard({
                     )
                   }
                 >
-                  −$1k
+                  −1k
                 </button>
                 <span className="mono bid-readout" data-testid="sealed-bid-val">
                   {formatMoney(clampedBid)}
                 </span>
                 <button
                   type="button"
-                  className="inline-btn"
+                  className="inline-btn bid-step-btn"
                   aria-label="Increase bid"
                   disabled={clampedBid + 1_000 > myMaxBid}
                   onClick={() =>
                     onChangeSealedBid(Math.min(myMaxBid, clampedBid + 1_000))
                   }
                 >
-                  +$1k
-                </button>
-              </div>
-              <div className="event-choice-row">
-                <button
-                  type="button"
-                  className="inline-btn"
-                  onClick={() => onChangeSealedBid(auction.minBid)}
-                >
-                  Min
+                  +1k
                 </button>
                 <button
                   type="button"
-                  className="inline-btn"
+                  className="inline-btn bid-step-btn"
+                  aria-label="Increase bid by $5k"
                   disabled={clampedBid + 5_000 > myMaxBid}
                   onClick={() =>
                     onChangeSealedBid(Math.min(myMaxBid, clampedBid + 5_000))
                   }
                 >
-                  +$5k
-                </button>
-                <button
-                  type="button"
-                  className="inline-btn"
-                  disabled={clampedBid + 10_000 > myMaxBid}
-                  onClick={() =>
-                    onChangeSealedBid(Math.min(myMaxBid, clampedBid + 10_000))
-                  }
-                >
-                  +$10k
+                  +5k
                 </button>
               </div>
-            </div>
-          )}
-
-          {canRequestLoan && (
-            <div className="card-footer-row">
-              <span className="card-meta mono">
-                Max bid {formatMoney(myMaxBid)}
-              </span>
-              <button
-                type="button"
-                className="quiet-link-btn"
-                onClick={onOpenLoanSheet}
-              >
-                Loan
-              </button>
+              {bidImpact.sharesSold > 0 && (
+                <span className="trap-banner">
+                  Winning auto-sells {bidImpact.sharesSold}{" "}
+                  {bidImpact.sharesSold === 1 ? "Index share" : "Index shares"}{" "}
+                  ({formatMoney(bidImpact.liquidationProceeds)})
+                </span>
+              )}
             </div>
           )}
         </section>
@@ -747,6 +877,13 @@ export function FocalCard({
       0,
       Math.min(100, ((buyout.endsAtMs - nowMs) / BUYOUT_DURATION_MS) * 100),
     );
+    const isTarget = buyout.targetPlayerId === me?.id;
+    const myCond = isTarget
+      ? (snapshot.myDeedConditions[buyout.deed.instanceId] ?? "STANDARD")
+      : null;
+    const effectivePayout = isTarget
+      ? getEffectiveAssetPayout(buyout.deed, snapshot.economy, myCond)
+      : buyout.deed.payouts[snapshot.economy];
 
     return (
       <section
@@ -756,6 +893,11 @@ export function FocalCard({
         <div className="card-eyebrow-row">
           <div className="badge-group">
             <span className="type-badge recession">Hostile Buyout</span>
+            <span
+              className={`type-badge ${buyout.deed.kind === "RENTAL" ? "rental" : "business"}`}
+            >
+              {buyout.deed.kind === "RENTAL" ? "Rental" : "Biz"}
+            </span>
             <span
               className={`type-badge neighborhood ${buyout.deed.neighborhood.toLowerCase()}`}
             >
@@ -769,20 +911,43 @@ export function FocalCard({
 
         <h2 className="card-title">{buyout.deed.name}</h2>
 
-        <div className="card-band">
+        <div className="card-band card-band-3">
           <div className="stat-block">
-            <span className="stat-label">Buyout Offer</span>
+            <span className="stat-label">Offer</span>
             <span className="stat-value positive">
               {formatMoney(buyout.offerPrice)}
             </span>
           </div>
           <div className="stat-block">
-            <span className="stat-label">Defend Cost</span>
+            <span className="stat-label">Defend</span>
             <span className="stat-value negative">
               {formatMoney(buyout.defenseCost)}
             </span>
           </div>
+          <div className="stat-block">
+            <span className="stat-label">
+              {formatEconomyLabel(snapshot.economy)}
+            </span>
+            <span
+              className={`stat-value ${effectivePayout < 0 ? "negative" : "positive"}`}
+            >
+              {formatSignedMoney(effectivePayout)}
+            </span>
+          </div>
         </div>
+
+        {isTarget && myCond && (
+          <div
+            className={`inspect-stamp ${myCond.toLowerCase()}`}
+            data-testid="buyout-owner-condition"
+          >
+            <InspectIcon size={14} />
+            <span>
+              Your condition: {formatConditionLabel(myCond)} (
+              {formatSignedMoney(DEED_CONDITION_MODIFIERS[myCond])}/rd)
+            </span>
+          </div>
+        )}
 
         <div className="auction-timer-wrap">
           <div className="auction-timer-row">
@@ -804,8 +969,8 @@ export function FocalCard({
 
         <div className="card-footer-row">
           <span className="card-meta">
-            Timeout auto-defends if cash covers{" "}
-            {formatMoney(buyout.defenseCost)}.
+            Face {formatMoney(buyout.deed.cost)} · Timeout auto-defends if cash
+            covers {formatMoney(buyout.defenseCost)}.
           </span>
         </div>
       </section>
@@ -819,6 +984,7 @@ export function FocalCard({
       0,
       Math.min(100, ((reveal.endsAtMs - nowMs) / REVEAL_DURATION_MS) * 100),
     );
+    const wonCond = snapshot.myRevealCondition;
 
     return (
       <section className="ivory-card" data-testid="focal-card">
@@ -835,6 +1001,20 @@ export function FocalCard({
 
         <h2 className="card-title">{reveal.headline}</h2>
         <p className="event-desc">{reveal.summary}</p>
+
+        {wonCond && (
+          <div
+            className={`inspect-stamp ${wonCond.condition.toLowerCase()}`}
+            data-testid="reveal-private-condition"
+          >
+            <InspectIcon size={14} />
+            <span>
+              Private: {formatConditionLabel(wonCond.condition)} (
+              {formatSignedMoney(DEED_CONDITION_MODIFIERS[wonCond.condition])}
+              /rd)
+            </span>
+          </div>
+        )}
 
         {reveal.entries.length > 0 && (
           <div className="slip-lines">
@@ -862,6 +1042,7 @@ export function FocalCard({
     const slip = snapshot.lastRoundSlip;
     const myEntry = snapshot.myRoundSlip;
     const readyCount = snapshot.players.filter((p) => p.ready).length;
+    const ownsBusiness = me?.deeds.some((d) => d.kind === "BUSINESS") ?? false;
 
     return (
       <section className="ivory-card" data-testid="focal-card">
@@ -882,18 +1063,35 @@ export function FocalCard({
               <span>Salary</span>
               <span className="mono">{formatSignedMoney(myEntry.salary)}</span>
             </div>
-            <div className="slip-line">
-              <span>Asset Payouts</span>
-              <span
-                className={`mono ${myEntry.rentalPayout + myEntry.businessPayout + myEntry.indexDividend < 0 ? "tone-neg" : ""}`}
-              >
-                {formatSignedMoney(
-                  myEntry.rentalPayout +
-                    myEntry.businessPayout +
-                    myEntry.indexDividend,
-                )}
-              </span>
-            </div>
+            {myEntry.rentalPayout !== 0 && (
+              <div className="slip-line">
+                <span>Rentals</span>
+                <span
+                  className={`mono ${myEntry.rentalPayout > 0 ? "tone-pos" : "tone-neg"}`}
+                >
+                  {formatSignedMoney(myEntry.rentalPayout)}
+                </span>
+              </div>
+            )}
+            {(myEntry.businessPayout !== 0 ||
+              (slip.economy === "RECESSION" && ownsBusiness)) && (
+              <div className="slip-line">
+                <span>Businesses</span>
+                <span
+                  className={`mono ${myEntry.businessPayout > 0 ? "tone-pos" : myEntry.businessPayout < 0 ? "tone-neg" : ""}`}
+                >
+                  {formatSignedMoney(myEntry.businessPayout)}
+                </span>
+              </div>
+            )}
+            {myEntry.indexDividend !== 0 && (
+              <div className="slip-line">
+                <span>Index Dividends</span>
+                <span className="mono tone-pos">
+                  {formatSignedMoney(myEntry.indexDividend)}
+                </span>
+              </div>
+            )}
             {myEntry.conditionAdjustment !== 0 && (
               <div className="slip-line">
                 <span>Asset Conditions</span>
@@ -971,9 +1169,8 @@ export function FocalCard({
         )}
 
         <div className="card-footer-row">
-          <span className="card-meta">Waiting for all players</span>
-          <span className="card-meta mono">
-            Ending cash {formatMoney(myEntry?.endingCash ?? snapshot.myCash)}
+          <span className="card-meta">
+            Review your round — advances when all tap Ready.
           </span>
         </div>
       </section>
@@ -1004,7 +1201,7 @@ export function FocalCard({
                     <div className="podium-name">
                       {row.name}
                       {row.isWinner && (
-                        <HostMarkIcon size={11} className="host-mark" />
+                        <HostMarkIcon size={12} className="host-mark" />
                       )}
                     </div>
                     <div className="podium-sub">
@@ -1015,7 +1212,7 @@ export function FocalCard({
                 </div>
                 <span
                   className="mono"
-                  style={{ fontWeight: 700, fontSize: 14 }}
+                  style={{ fontWeight: 700, fontSize: 15 }}
                 >
                   {formatMoney(row.finalNetWorth)}
                 </span>
@@ -1023,10 +1220,6 @@ export function FocalCard({
             );
           })}
         </div>
-
-        <button type="button" className="btn-primary" onClick={onLeave}>
-          New Room
-        </button>
       </section>
     );
   }

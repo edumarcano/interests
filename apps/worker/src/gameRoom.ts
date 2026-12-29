@@ -18,7 +18,7 @@ import {
 import { generateSeed } from "./code";
 
 export const CLEANUP_TTL_MS = 24 * 60 * 60 * 1000;
-export const ROOM_SCHEMA_VERSION = 3;
+export const ROOM_SCHEMA_VERSION = 4;
 
 export interface SocketAttachment {
   playerId: string;

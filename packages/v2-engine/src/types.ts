@@ -87,6 +87,12 @@ export interface GameState {
   activeAuction: AuctionState | null;
   activeBuyout: BuyoutState | null;
   lastReveal: RevealSummary | null;
+  /** Internal only: tracks the winner and deed of an Auction Sold reveal so projection reveals condition privately. */
+  lastRevealWinnerDeed: {
+    winnerPlayerId: string;
+    deedId: string;
+    deedName: string;
+  } | null;
   openLoanRequest: OpenLoanRequestView | null;
   loans: LoanRecord[];
   lastRoundSlip: StoredRoundSlip | null;

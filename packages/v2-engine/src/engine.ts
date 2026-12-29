@@ -23,10 +23,10 @@ import {
   FLASH_DIP_MAX_SHARES,
   FLASH_DIP_PRICE,
   getBrokerCut,
-  getEffectiveDeedPayout,
   getLoanTotalDue,
   getMaxRoundsForPlayerCount,
   getNeighborhoodBonus,
+  getSharesToCoverShortfall,
   getUpgradeCondition,
   getVoluntaryDeedSalePrice,
   INSPECT_COST,
@@ -37,6 +37,7 @@ import {
   MIN_PLAYERS,
   NEIGHBORHOOD_LABELS,
   PROPERTY_TAX_PER_ASSET,
+  pickFreezeDeed,
   RENOVATION_COST,
   RENOVATION_SKIP_BONUS,
   REVEAL_DURATION_MS,
@@ -186,6 +187,7 @@ function beginRoundOne(state: GameState): void {
   state.activeAuction = null;
   state.activeBuyout = null;
   state.lastReveal = null;
+  state.lastRevealWinnerDeed = null;
   state.lastRoundSlip = null;
   state.deedConditions = {};
   clearFocalCard(state);
@@ -208,8 +210,11 @@ function liquidateSharesForAmount(
   if (amountShort <= 0 || player.indexShares <= 0 || indexPrice <= 0) {
     return { sharesSold: 0, proceeds: 0 };
   }
-  const sharesNeeded = Math.ceil(amountShort / indexPrice);
-  const sharesSold = Math.min(player.indexShares, sharesNeeded);
+  const sharesSold = getSharesToCoverShortfall(
+    amountShort,
+    player.indexShares,
+    indexPrice,
+  );
   const proceeds = sharesSold * indexPrice;
   player.indexShares -= sharesSold;
   player.cash += proceeds;
@@ -314,6 +319,7 @@ function enterReveal(
     entries,
     endsAtMs: nowMs + REVEAL_DURATION_MS,
   };
+  state.lastRevealWinnerDeed = null;
 }
 
 function formatSummaryParts(parts: string[], fallback: string): string {
@@ -599,6 +605,7 @@ function enterRoundSlip(state: GameState): void {
   state.activeAuction = null;
   state.activeBuyout = null;
   state.lastReveal = null;
+  state.lastRevealWinnerDeed = null;
   state.openLoanRequest = null;
   state.hasTradedIndexThisTurn = false;
 }
@@ -608,6 +615,7 @@ function advanceTurn(state: GameState): void {
   state.activeAuction = null;
   state.activeBuyout = null;
   state.lastReveal = null;
+  state.lastRevealWinnerDeed = null;
   state.hasTradedIndexThisTurn = false;
 
   if (state.turnIndex + 1 < state.players.length) {
@@ -634,6 +642,7 @@ function settleRoundSlipAdvance(state: GameState): void {
     state.activeAuction = null;
     state.activeBuyout = null;
     state.lastReveal = null;
+    state.lastRevealWinnerDeed = null;
     state.openLoanRequest = null;
     state.hasTradedIndexThisTurn = false;
     pushLog(state, "ROUND", "Final round complete — match finished");
@@ -655,6 +664,7 @@ function settleRoundSlipAdvance(state: GameState): void {
   state.phase = "TURN";
   state.hasTradedIndexThisTurn = false;
   state.lastReveal = null;
+  state.lastRevealWinnerDeed = null;
   drawNextCard(state);
 }
 
@@ -745,6 +755,11 @@ function finalizeAuction(state: GameState, nowMs: number): void {
   pushLog(state, "AUCTION", summary);
   clearFocalCard(state);
   enterReveal(state, "AUCTION", "Auction Sold", summary, revealEntries, nowMs);
+  state.lastRevealWinnerDeed = {
+    winnerPlayerId: winner.id,
+    deedId: auction.deed.instanceId,
+    deedName: auction.deed.name,
+  };
 }
 
 function finalizeBuyout(
@@ -845,6 +860,7 @@ export function createLobbyState(options: CreateLobbyOptions): GameState {
     activeAuction: null,
     activeBuyout: null,
     lastReveal: null,
+    lastRevealWinnerDeed: null,
     openLoanRequest: null,
     loans: [],
     lastRoundSlip: null,
@@ -1434,37 +1450,17 @@ export function applyClientEvent(
       const entries: RevealEntry[] = [];
 
       if (event.decision === "FREEZE") {
-        const eligible = nextActor.deeds.filter(
-          (d) => !nextActor.frozenDeedIds.includes(d.instanceId),
+        const frozen = pickFreezeDeed(
+          nextActor.deeds,
+          nextActor.frozenDeedIds,
+          economy,
+          next.deedConditions,
         );
-        if (eligible.length === 0) {
-          return reject(
-            state,
-            "INVALID_EVENT_CHOICE",
-            "No eligible Asset to freeze — must pay $8k",
-          );
-        }
-        eligible.sort((a, b) => {
-          const payA = getEffectiveDeedPayout(
-            a,
-            economy,
-            next.deedConditions[a.instanceId] ?? "STANDARD",
-          );
-          const payB = getEffectiveDeedPayout(
-            b,
-            economy,
-            next.deedConditions[b.instanceId] ?? "STANDARD",
-          );
-          if (payB !== payA) return payB - payA;
-          if (b.cost !== a.cost) return b.cost - a.cost;
-          return a.instanceId.localeCompare(b.instanceId);
-        });
-        const frozen = eligible[0];
         if (!frozen) {
           return reject(
             state,
             "INVALID_EVENT_CHOICE",
-            "No eligible Asset to freeze",
+            "No eligible Asset to freeze — must pay $8k",
           );
         }
         nextActor.frozenDeedIds.push(frozen.instanceId);
