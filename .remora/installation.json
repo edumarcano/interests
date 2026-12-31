@@ -19,15 +19,7 @@
   },
   "remora_version": "development",
   "schema_version": 1,
-  "selected_profiles": [
-    "local",
-    "typescript",
-    "web"
-  ],
+  "selected_profiles": ["local", "typescript", "web"],
   "source_revision": "d576f7adcc753484300e5fa8c7ff717ddb96b987",
-  "target_environments": [
-    "antigravity",
-    "codex",
-    "cursor"
-  ]
+  "target_environments": ["antigravity", "codex", "cursor"]
 }
