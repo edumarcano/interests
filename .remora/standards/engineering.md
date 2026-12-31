@@ -72,7 +72,10 @@ Passive discovery never imports application code or executes configuration.
 Tests can write files or contact services; use permitted local checks and isolated
 copies where needed. Missing tools or permissions create a verification gap, not
 permission to install dependencies or bypass host controls. External operations,
-commits, and publication require authorization covering those actions.
+commits, and publication require authorization covering those actions. Before
+drafting, creating, or updating a pull request description, read
+`.agents/skills/remora-prepare-pr/SKILL.md` and apply its format and attribution
+footer.
 
 For authorized changes, preserve the inspected baseline and unrelated edits.
 Decompose complex tasks into sequential, verifiable work packets. Stop affected

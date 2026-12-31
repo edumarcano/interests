@@ -1,74 +1,46 @@
 ---
 name: remora-prepare-pr
-description: Prepare a concise, reviewer-friendly pull request brief adhering to the anti-slop standard, emphasizing artifact proof and reviewer verification over redundant CI logs.
+description: Write, open, or update a concise, reviewer-friendly pull request description (including via PR tools or gh pr create) with relevant proof and required model attribution when known.
 ---
 
-# Prepare a pull request
+# Write a pull request description
 
-Establish the target root and explicitly read `.remora/standards/engineering.md`
-and `.remora/standards/documentation.md`, plus applicable root and scoped project
-instructions. Follow shared reporting rules. Paths are target-root relative.
-Missing resources mean an incomplete installation; report the gap without fetching
-replacements. Use native host tools without a separate service or API.
+Establish the target root and project instructions. Read
+`.remora/standards/engineering.md` if it is not already in context. Use native host
+tools without a separate service or API.
 
-## Resolve the branch change surface
+## Inspect the actual diff
 
-Identify the current branch, target base branch (defaulting to `main` or repository
-default), and actual revision range. Inspect the full diff, including staged,
-unstaged, and untracked changes, using `git diff <base>...HEAD` or equivalent range
-commands. Do not guess commit history.
+Identify the branch, base branch (defaulting to the repository default), and
+revision range. Inspect `git diff <base>...HEAD` (and any relevant staged or
+untracked changes) rather than guessing history.
 
-Reconcile the actual diff with the original requirements, acceptance criteria, and
-plan. Verify that all in-scope work packets are complete and that split-axis review
-has been satisfied. If uncommitted changes exist, ask whether they belong in the PR
-or should be stashed.
+Confirm the diff matches the requested scope and that checks or review expected
+for the change size are complete. Note unrelated uncommitted files and exclude
+them unless asked to include them.
 
-## Assemble the fast-to-review brief
+## Write a scannable body
 
-Apply the anti-slop editorial standard from `.remora/standards/documentation.md`:
-- Eliminate throat-clearing preambles, marketing buzzwords, and decorative em-dashes.
-- Never recite commits or file edits line by line. Focus on architectural intent.
-- Keep the entire PR description under 20 lines total, scannable in 60 seconds.
+Keep prose direct, active, and free of filler, buzzwords, decorative em-dashes,
+and line-by-line commit recitations. Aim for a description scannable in under a
+minute without padding small PRs or cramping large ones:
 
-Structure the PR description using four concise sections (plus an optional one-line
-attribution footer):
+- **Why:** The problem or goal in 1 to 2 sentences.
+- **What changed:** Key functional or architectural changes as tight bullets.
+- **Verification:** Summarize checks run without dumping raw CI or linter logs.
+  When applicable, include real artifact proof (CLI stdout, payload, or visual),
+  a local command, and any boundaries CI cannot test.
+- **Risks and non-goals:** Call out breaking changes, operational risks, or
+  intentional exclusions; omit when there are none.
+- **Attribution (required when known):** Unless disabled by project guidance,
+  append one line listing every role whose host and model are explicitly known
+  from runtime metadata, delegation calls, or user input:
+  `Models: <role> (<host> / <model>), <role> (<host> / <model>)`.
+  Use the coding host or harness (not the OS) for `<host>`. Include effort only
+  when explicitly exposed; never guess names or variants, and omit unknown roles
+  (or the whole line if none are known). Preserve prior entries when updating an
+  existing PR.
 
-### 1. Why
-State the underlying problem or motivation in 1 to 2 direct sentences.
+## Boundary
 
-### 2. What changed
-Summarize key architectural and functional changes in 3 to 5 tight bullet points
-(maximum 2 lines per bullet).
-
-### 3. Verification
-Do **not** dump raw logs of standard test runners (`pytest`, `npm test`) or linters
-that CI already runs automatically. Focus proof on what CI cannot show:
-- **Artifact proof:** Show the actual interface output (CLI stdout snippet, response
-payload, or visual change).
-- **Local test command:** Provide the exact 1-line command for the reviewer to run
-and inspect locally.
-- **Unverified boundaries:** Disclose any boundary CI cannot test (e.g., live paid
-APIs like LLM calls, private hardware), including manual test instructions.
-
-### 4. Risks and non-goals
-State in 1 to 2 bullet points:
-- What was intentionally excluded from scope to prevent scope creep.
-- Any breaking contract changes, schema migrations, or operational risks.
-
-### 5. Attribution (optional)
-Append one line listing every role whose host and model are explicitly known from
-runtime metadata, delegation calls, or user input:
-`Models: <role> (<host> / <model>), <role> (<host> / <model>)`.
-Name `<host>` as the coding host or harness, not the OS. Include effort only when
-explicitly exposed; never guess names or variants, and omit unknown roles (or the
-entire line if none are known). Preserve prior entries when updating an existing PR.
-
-## Safety and boundaries
-
-Preparing a pull request description is **read-only**:
-- Do not automatically create commits, push branches, open GitHub pull requests via
-API, or merge code unless explicitly authorized covering those actions.
-- Present the prepared PR description directly in the chat conversation (or save
-to an approved file location only when requested).
-- Review remaining risks and ask the user for confirmation before any subsequent Git
-operations.
+Do not merge a pull request without explicit authorization.

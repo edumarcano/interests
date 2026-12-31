@@ -82,6 +82,6 @@ Run `pnpm format` if formatting changes or Biome reports formatting issues. For 
 ## Multi-agent handoff & harness
 
 The repository is edited interchangeably by Codex, Cursor, and Antigravity:
-- Remora is installed under `.agents/skills/` and `.remora/` as the canonical workflow harness. Follow `.remora/standards/engineering.md` and use the applicable Remora skills. Do not add divergent tool-specific skills or subagents.
+- Remora is installed under `.agents/skills/` and `.remora/` as the canonical workflow harness. Follow `.remora/standards/engineering.md` and use the applicable Remora skills. Before drafting, creating, or updating a pull request description, read `.agents/skills/remora-prepare-pr/SKILL.md`. Do not add divergent tool-specific skills or subagents.
 - Treat Git, tests, documentation, and PRs as persistent memory; do not rely on prior chat history.
 - Keep branches buildable and commits focused on one logical change.
