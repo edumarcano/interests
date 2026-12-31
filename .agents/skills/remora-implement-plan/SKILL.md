@@ -5,79 +5,55 @@ description: Implement an approved plan or clear scoped development request acro
 
 # Implement the agreed outcome
 
-Establish the target root and explicitly read `.remora/standards/engineering.md`,
-plus root and applicable scoped project instructions. Follow its shared work and
-reporting procedure. These paths are relative to the target root. Report missing
-resources as an incomplete installation; do not invent or fetch them. Use the existing
-host agent and project tools, without an independent runtime or API.
+Establish the target root and read `.remora/standards/engineering.md` (if not
+already in context) plus applicable root and scoped project instructions.
 
 ## Task sizing gate (resume test)
 
-Before launching multi-phase overhead, apply the **Resume Test**: is the task
-localized, unambiguous, and resumable from the user prompt plus `git diff` alone
-(a single module or small diff, with no persistence schema, public-contract, or
+Is the task localized, unambiguous, and resumable from the user prompt plus
+`git diff` alone (single module or small diff, no schema, public-contract, or
 multi-module boundary changes)?
 
-- **Fast path:** If yes, skip creating extra plan or scratch files, skip
-  cross-standard bulk reads (`.remora/standards/testing.md` and
-  `.remora/standards/documentation.md`), and skip separate-session review. Preserve
-  unrelated edits and protected files, apply the minimal change, run the direct test
-  command (confirming exit status and observable output), inspect `git diff`, and
-  hand off concisely with actual results and any remaining uncertainty.
-- **Full path:** Otherwise, follow the full checkpointed workflow below.
+- **Fast path:** Skip extra plan/scratch files, extra standard reads
+  (`testing.md`, `documentation.md`), and separate-session review. Preserve
+  unrelated edits, apply the minimal change, run the direct test command
+  (confirming exit status and observable output), inspect `git diff`, and hand off
+  concisely.
+- **Full path:** Follow the checkpointed workflow below.
 
 ## Reconcile the request with the repository
 
-An approved plan or clear implementation request is sufficient; a separately saved
-plan is not mandatory. If an ephemeral plan file is supplied for handoff, treat it
-as read-only input rather than a deliverable to commit or flag as an unexpected
-untracked file. Establish outcome, boundaries, acceptance criteria, and actual
-Git/local state. Recheck supplied paths, APIs, requirements, and dependencies against
-current implementation. Preserve project decisions and unrelated changes. Surface
-material contradictions before affected edits; resolve ordinary details yourself
-and continue safe independent work.
+An approved plan or clear request is sufficient; treat any supplied ephemeral plan
+file as read-only input. Recheck supplied paths, APIs, requirements, and Git/local
+state against current implementation. Preserve project decisions and unrelated
+changes; surface material contradictions before affected edits.
 
 ## Execute across phased checkpoints
 
-Follow the agreed plan dependencies and execute the work in sequential, verifiable
-work packets. Supports both single-agent sequential execution and delegated subagents
-according to project permissions:
+Work through one packet at a time (sequentially or via authorized subagents):
 
-- **Packet discipline:** Implement one work packet at a time. Settle foundational
-  types and contracts before procedural logic. Model state lifecycles explicitly;
-  reject loose boolean soup. Keep local logic proportionally minimal.
-- **Checkpoint verification:** Stop at each phase checkpoint to run local checks
-  and confirm the packet works before modifying the next area. Report blocked acceptance
-  criteria explicitly rather than taking giant leaps.
-- **Artifact proof:** Read `.remora/standards/testing.md`. Passing test suites are
-  necessary but not sufficient: execute the real interface (CLI command, HTTP payload,
-  diff inspection) and show empirical evidence. Never weaken a test to bless a defect.
-- **External and paid boundaries:** Live third-party or paid APIs (such as LLM calls)
-  must never be triggered silently. Declare them unverified and supply clear manual
-  verification commands.
+- **Verify before advancing:** Run local checks at each packet boundary before
+  modifying the next area. Report blocked acceptance criteria instead of guessing.
+- **Artifact proof:** Passing tests alone are not enough. Run the real interface
+  (CLI command, HTTP payload, diff inspection) and show observable evidence. Never
+  weaken a test to bless a defect.
+- **External and paid boundaries:** Never trigger live third-party or paid APIs
+  silently; mark them unverified with manual verification commands.
 
-Read `.remora/standards/documentation.md` when changing explanations or contracts.
-Update affected canonical documentation where needed; preserve adequate sections,
-approved requirements, and accurate history. Assess surrounding examples and links.
-Do not require a separate repository-wide documentation/test audit for a local edit.
+Read `.remora/standards/testing.md` only when designing new test strategy or
+handling blocked reproduction; read `.remora/standards/documentation.md` only when
+changing docs or contracts.
 
 ## Split-axis diff review and handoff
 
-Explicitly review the actual diff, including relevant staged, unstaged, and untracked
-files, against requirements and acceptance criteria. Use the installed
-`.agents/skills/remora-review-change/SKILL.md` for its procedure: evaluate
-**Axis 1 (Spec Fulfillment)** and **Axis 2 (Standards & Anti-Slop)** independently.
-Treat demonstrated blocking defects (correctness, security, data-loss, or contract
-failures on either axis) as gates that must be corrected before handoff. When
-delegating or performing the final split-axis review (such as in a separate reviewer
-session or model), evaluate strictly from `BASE..HEAD` or the working diff plus
-verbatim acceptance criteria (excluding builder reasoning history), and compare test
-changes against base-revision tests and `.remora/standards/testing.md` to detect
-weakened assertions or deleted coverage. Record the reviewed `git write-tree` or diff
-digest in the review summary; if post-review edits change files, re-verify only the
-modified scope rather than imposing fail-closed full re-review loops. Correct
-supported in-scope findings and recheck affected behavior.
+Review the actual diff (including staged, unstaged, and relevant untracked files)
+using `.agents/skills/remora-review-change/SKILL.md`: evaluate **Axis 1 (Spec
+Fulfillment)** and **Axis 2 (Standards & Anti-Slop)** independently, comparing
+modified tests against base-revision tests for weakened assertions or deleted
+coverage. For delegated or multi-iteration reviews, exclude builder reasoning
+history and record a `git write-tree` or diff digest (re-verifying only modified
+scope on follow-up edits). Fix demonstrated blocking defects before handoff.
 
-Finish with delivered behavior, actual checkpoint outcomes, artifact evidence,
-remaining risks, and any unmet acceptance criteria. Do not automatically commit,
-publish, or perform external operations.
+Finish with delivered behavior, check outcomes, artifact evidence, remaining
+risks, and unmet criteria. Do not commit, publish, or run external operations
+unless requested.

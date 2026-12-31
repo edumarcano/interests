@@ -23,9 +23,12 @@ PAYLOAD = {
        for name in ("remora-plan-change", "remora-implement-plan",
                     "remora-fix-regression", "remora-review-change",
                     "remora-prepare-pr", "remora-prepare-release",
-                    "remora-remediate-project",
                     "remora-audit-tests", "remora-audit-harness")},
     "helpers/install.py": ".remora/helpers/install.py",
+}
+RETIRED_PAYLOAD = {
+    "skills/remora-remediate-project/SKILL.md":
+        ".agents/skills/remora-remediate-project/SKILL.md",
 }
 PROFILES = ("python", "typescript", "local", "web")
 PROFILE_FILES = {f"profiles/{name}.md": f".remora/profiles/{name}.md" for name in PROFILES}
@@ -107,7 +110,7 @@ def inspect_path(path: Path):
 
 
 def source_inputs(root: Path) -> tuple[str, dict[str, bytes]]:
-    """Read only fixed, committed regular files; never run target tooling."""
+    """Read fixed, committed regular files as (revision, files); never run target tooling."""
     inspect_path(root.absolute())
     if (root / BUNDLE_INDEX).exists():
         if (root / ".git").exists():
@@ -254,13 +257,16 @@ def read_manifest(path: Path) -> dict:
         raise Conflict("Invalid target_environments")
     files = manifest["managed_files"]
     # Recognize only authored inventories, never arbitrary manifest paths.
-    current = set(PAYLOAD.values()) | {PROFILE_FILES[f"profiles/{name}.md"] for name in profiles}
-    previous_release = set(PAYLOAD.values()) - {".agents/skills/remora-remediate-project/SKILL.md"}
-    previous_pr = previous_release - {".agents/skills/remora-prepare-release/SKILL.md"}
+    selected_profile_files = {PROFILE_FILES[f"profiles/{name}.md"] for name in profiles}
+    base_files = set(PAYLOAD.values())
+    current = base_files | selected_profile_files
+    with_remediate = base_files | set(RETIRED_PAYLOAD.values())
+    previous_pr = base_files - {".agents/skills/remora-prepare-release/SKILL.md"}
     previous_v01 = previous_pr - {".agents/skills/remora-prepare-pr/SKILL.md"}
-    legacy = [set(PAYLOAD.values()) - {".remora/helpers/install.py"},
-              previous_release,
-              previous_release - {".remora/helpers/install.py"},
+    allowed_with_profiles = (current, with_remediate | selected_profile_files)
+    legacy = [with_remediate,
+              with_remediate - {".remora/helpers/install.py"},
+              base_files - {".remora/helpers/install.py"},
               previous_pr,
               previous_pr - {".remora/helpers/install.py"},
               previous_v01,
@@ -268,7 +274,7 @@ def read_manifest(path: Path) -> dict:
               {".remora/standards/engineering.md", ".remora/standards/documentation.md",
                ".agents/skills/remora-audit-documentation/SKILL.md"},
               {".remora/standards/engineering.md"}]
-    if (not isinstance(files, dict) or (set(files) != current
+    if (not isinstance(files, dict) or (set(files) not in allowed_with_profiles
             and (profiles or set(files) not in legacy))):
         raise Conflict("Unsupported managed_files inventory or unsafe path")
     if any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
@@ -348,7 +354,7 @@ def previous_expected(root: Path, manifest: dict):
         if Path(os.fsdecode(git("rev-parse", "--show-toplevel").strip())).resolve() != root.resolve():
             raise Conflict("Previous source must be a checkout root")
         revision = git("rev-parse", "HEAD^{commit}").decode("ascii").strip()
-        reverse = {target: source for source, target in {**PAYLOAD, **PROFILE_FILES}.items()}
+        reverse = {target: source for source, target in {**PAYLOAD, **RETIRED_PAYLOAD, **PROFILE_FILES}.items()}
         sources = {reverse[name] for name in manifest["managed_files"]} | {"helpers/install.py"}
         committed = {}
         for name in sources:
